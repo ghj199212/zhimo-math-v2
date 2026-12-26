@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  知墨数学 Microsoft Store MSIX 清单模板
+  提交前必须替换两个占位符（在 Partner Center 预留应用名后，
+  产品管理 -> 产品标识 页面可查看）：
+    __IDENTITY_NAME__  -> Package/Identity/Name，如 12345GaoHongji.ZhiMoMath
+    __PUBLISHER__      -> Package/Identity/Publisher，如 CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
+  构建脚本 scripts/build-msix.ps1 支持用 -IdentityName / -Publisher 参数自动替换，
+  无需手改本文件。Version 为四段式，与应用版本 1.1.3 对应，每次提交商店需递增。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:win32dependencies="http://schemas.microsoft.com/appx/manifest/win32dependencies/windows10"
+  IgnorableNamespaces="uap rescap win32dependencies">
+
+  <Identity
+    Name="__IDENTITY_NAME__"
+    Publisher="__PUBLISHER__"
+    Version="1.1.3.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>知墨数学</DisplayName>
+    <PublisherDisplayName>高洪吉</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+    <!--
+      WebView2 Evergreen Runtime：不是框架包，无法用 PackageDependency 声明。
+      win32dependencies:ExternalDependency 仅在通过 App Installer 安装时生效，
+      商店安装时依赖系统自带/Windows Update 推送的 Evergreen Runtime
+      （Windows 11 自带，Win10 1809+ 多数已随更新安装，装有 Edge 的机器一般已有）。
+      Optional=true 保证缺失时不阻断安装。
+    -->
+    <win32dependencies:ExternalDependency
+      Name="Microsoft.WebView2"
+      Publisher="CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+      MinVersion="1.0.0.0"
+      Optional="true" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="zh-CN" />
+  </Resources>
+
+  <Applications>
+    <Application Id="ZhimoMath"
+      Executable="zhimo-math.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="知墨数学"
+        Description="高中数学课堂手写笔记与 PDF 批注"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!--
+      runFullTrust 受限能力：Tauri 桌面应用以完整信任进程运行，
+      需要读写用户通过文件对话框选择的 PDF/图片、导出 PDF/PNG 到用户指定位置，
+      并在应用数据目录保存笔记库。应用不访问网络、不收集个人信息。
+      商店审核时需在 Partner Center 的「受限能力」说明中填写用途，
+      草稿见 store/listing-zh-CN.md 的「审核备注」。
+      未声明 internetClient：应用本身无任何网络请求。
+    -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
