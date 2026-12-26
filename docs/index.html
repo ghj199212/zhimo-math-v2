@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知墨数学 · 高中数学课堂手写笔记与 PDF 批注</title>
+<meta name="description" content="知墨数学：面向高中数学课堂的 Windows 手写笔记与 PDF 批注软件，专为希沃智慧黑板等大屏触控设备优化。安装包仅 3.38 MB。">
+<style>
+:root{
+  --ink:#0a1120; --ink2:#0e1830; --panel:#121f3a; --line:#22345c;
+  --paper:#f4f1e8; --muted:#9db0d0; --blue:#4da3ff; --teal:#2dd4bf;
+  --red:#ff6b6b; --amber:#ffc857; --radius:18px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--ink);color:var(--paper);font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;line-height:1.65;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+/* 背景坐标网格 */
+.grid-bg{position:fixed;inset:0;z-index:-1;background:
+  radial-gradient(900px 500px at 85% -5%,rgba(77,163,255,.16),transparent 60%),
+  radial-gradient(700px 500px at -10% 30%,rgba(45,212,191,.10),transparent 60%),
+  linear-gradient(rgba(120,160,230,.055) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(120,160,230,.055) 1px,transparent 1px),
+  var(--ink);
+  background-size:auto,auto,44px 44px,44px 44px,auto}
+/* 导航 */
+nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);background:rgba(10,17,32,.78);border-bottom:1px solid rgba(120,160,230,.14)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.logo{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:700;letter-spacing:.06em}
+.logo svg{flex:none}
+.nav-links{display:flex;gap:26px;margin-left:auto;font-size:15px;color:var(--muted)}
+.nav-links a:hover{color:var(--paper)}
+.nav-cta{background:var(--blue);color:#06121f;font-weight:700;padding:8px 18px;border-radius:999px;font-size:14px}
+.nav-cta:hover{background:#74b8ff}
+/* Hero */
+.hero{padding:76px 0 64px;display:grid;grid-template-columns:1.02fr 1fr;gap:52px;align-items:center}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;color:var(--teal);font-size:14px;letter-spacing:.18em;font-weight:600}
+.eyebrow::before{content:"";width:26px;height:1px;background:var(--teal)}
+h1{font-size:clamp(38px,5.4vw,60px);line-height:1.18;margin:16px 0 18px;font-weight:800;letter-spacing:.01em}
+h1 .hl{background:linear-gradient(92deg,var(--blue),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);font-size:17px;max-width:34em}
+.badges{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0}
+.badge{border:1px solid var(--line);background:rgba(18,31,58,.65);border-radius:999px;padding:6px 15px;font-size:13.5px;color:#c9d8f2}
+.badge b{color:var(--amber);font-weight:700}
+.cta-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:14px 28px;border-radius:14px;font-size:16px;font-weight:700;transition:transform .15s,box-shadow .15s}
+.btn-primary{background:linear-gradient(92deg,var(--blue),#2f7fe0);color:#fff;box-shadow:0 10px 30px rgba(77,163,255,.35)}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 14px 36px rgba(77,163,255,.45)}
+.btn-ghost{border:1px solid var(--line);color:var(--paper);background:rgba(18,31,58,.5)}
+.btn-ghost:hover{border-color:var(--blue)}
+.cta-note{color:var(--muted);font-size:13.5px;margin-top:14px}
+/* 应用界面示意 */
+.mock{background:linear-gradient(160deg,#16264a,#0d1830);border:1px solid var(--line);border-radius:22px;padding:14px;box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(1.2deg)}
+.mock-bar{display:flex;gap:7px;padding:2px 4px 12px;align-items:center}
+.dot{width:11px;height:11px;border-radius:50%}
+.mock-title{margin-left:8px;font-size:12.5px;color:var(--muted);letter-spacing:.08em}
+.mock-page{background:var(--paper);border-radius:12px;overflow:hidden}
+.mock-page svg{display:block;width:100%;height:auto}
+.mock-tools{display:flex;gap:8px;justify-content:center;padding:12px 4px 2px;flex-wrap:wrap}
+.tool{width:38px;height:38px;border-radius:11px;background:rgba(244,241,232,.07);border:1px solid rgba(120,160,230,.18);display:grid;place-items:center;font-size:15px;color:#c9d8f2}
+.tool.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.swatch{width:38px;height:38px;border-radius:11px;display:grid;place-items:center}
+.swatch i{width:17px;height:17px;border-radius:50%;display:block;border:2px solid rgba(255,255,255,.35)}
+/* 分区 */
+section{padding:70px 0}
+.sec-head{max-width:640px;margin-bottom:42px}
+.sec-head h2{font-size:clamp(27px,3.6vw,38px);font-weight:800;margin:12px 0 10px}
+.sec-head p{color:var(--muted)}
+.features{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.card{background:linear-gradient(165deg,rgba(24,40,72,.85),rgba(14,24,48,.9));border:1px solid rgba(120,160,230,.16);border-radius:var(--radius);padding:26px 22px;transition:transform .18s,border-color .18s}
+.card:hover{transform:translateY(-4px);border-color:rgba(77,163,255,.55)}
+.card .ic{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;margin-bottom:16px;background:rgba(77,163,255,.13)}
+.card h3{font-size:17.5px;margin-bottom:8px}
+.card p{color:var(--muted);font-size:14.5px}
+.card p b{color:#d7e4fa;font-weight:600}
+/* 课堂场景 */
+.scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.scene{border-radius:var(--radius);padding:30px 26px;border:1px solid rgba(120,160,230,.16);background:radial-gradient(420px 220px at 90% -20%,rgba(45,212,191,.16),transparent),linear-gradient(165deg,rgba(24,40,72,.85),rgba(14,24,48,.92))}
+.scene .no{font-size:13px;letter-spacing:.22em;color:var(--teal);font-weight:700}
+.scene h3{font-size:20px;margin:10px 0 10px}
+.scene p{color:var(--muted);font-size:15px}
+/* 安装 */
+.install{display:grid;grid-template-columns:1fr 1fr;gap:44px;align-items:start}
+.steps{display:flex;flex-direction:column;gap:16px}
+.step{display:flex;gap:16px;background:rgba(18,31,58,.6);border:1px solid rgba(120,160,230,.15);border-radius:var(--radius);padding:20px 22px}
+.step .n{flex:none;width:34px;height:34px;border-radius:50%;background:linear-gradient(140deg,var(--blue),var(--teal));color:#06121f;font-weight:800;display:grid;place-items:center}
+.step h3{font-size:16.5px;margin-bottom:4px}
+.step p{color:var(--muted);font-size:14.5px}
+.step code{background:rgba(77,163,255,.15);padding:1px 7px;border-radius:6px;font-size:13px;color:#bcd7ff}
+.notes{background:rgba(255,200,87,.07);border:1px solid rgba(255,200,87,.28);border-radius:var(--radius);padding:24px 26px}
+.notes h3{color:var(--amber);font-size:16.5px;margin-bottom:12px}
+.notes li{color:#e8ddc2;font-size:14.5px;margin:0 0 10px 18px}
+.notes li b{color:#fff}
+/* 页脚 */
+footer{border-top:1px solid rgba(120,160,230,.14);padding:38px 0 46px;color:var(--muted);font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+footer a{color:#c9d8f2}
+footer a:hover{color:var(--blue)}
+@media(max-width:960px){
+  .hero{grid-template-columns:1fr;padding-top:52px}
+  .features{grid-template-columns:repeat(2,1fr)}
+  .scenes{grid-template-columns:1fr}
+  .install{grid-template-columns:1fr}
+  .mock{transform:none}
+}
+@media(max-width:560px){
+  .features{grid-template-columns:1fr}
+  .nav-links a:not(.nav-cta){display:none}
+  section{padding:52px 0}
+}
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#top">
+      <svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="44" height="44" rx="12" fill="#12264d"/>
+        <path d="M8 14v20M8 34h32" stroke="#5b7db3" stroke-width="2" stroke-linecap="round"/>
+        <path d="M12 30c6-14 10-16 14-16s8 4 12 12" stroke="#4da3ff" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="26" cy="14" r="3" fill="#2dd4bf"/>
+      </svg>
+      知墨数学
+    </a>
+    <div class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#scenes">课堂场景</a>
+      <a href="#install">安装说明</a>
+      <a class="nav-cta" href="#download">下载</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero wrap" id="top">
+  <div>
+    <span class="eyebrow">高中数学课堂 · 大屏手写</span>
+    <h1>在智慧黑板上，<br>写出<span class="hl">流畅的数学</span></h1>
+    <p class="sub">知墨数学是一款面向高中数学课堂的 Windows 手写笔记与 PDF 批注软件，专为希沃智慧黑板等大屏触控设备优化：导入课件直接批注，触控笔跟手不卡，手画图形停住半秒自动变标准。</p>
+    <div class="badges">
+      <span class="badge">版本 <b>v1.1.3</b></span>
+      <span class="badge">安装包仅 <b>3.38 MB</b></span>
+      <span class="badge">Windows 10 / 11</span>
+      <span class="badge">低配核显流畅运行</span>
+    </div>
+    <div class="cta-row" id="download">
+      <a class="btn btn-primary" href="https://github.com/ghj199212/zhimo-math-v2/actions/runs/51913119133" target="_blank" rel="noopener">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m0 0l-5-5m5 5l5-5M4 21h16"/></svg>
+        下载 Windows 安装包
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/ghj199212/zhimo-math-v2" target="_blank" rel="noopener">查看源码仓库</a>
+    </div>
+    <p class="cta-note">下载页下方 Artifacts 区点击 zhimo-math-windows-installer，解压得到 .exe 安装包（需登录 GitHub）。</p>
+  </div>
+
+  <div class="mock" aria-label="知墨数学界面示意">
+    <div class="mock-bar">
+      <span class="dot" style="background:#ff6b6b"></span>
+      <span class="dot" style="background:#ffc857"></span>
+      <span class="dot" style="background:#2dd4bf"></span>
+      <span class="mock-title">知墨数学 · 5.4 函数的图像</span>
+    </div>
+    <div class="mock-page">
+      <svg viewBox="0 0 560 380" role="img" aria-label="课件页批注示意：抛物线、正弦曲线与三角形">
+        <defs>
+          <pattern id="gp" width="28" height="28" patternUnits="userSpaceOnUse">
+            <path d="M28 0H0v28" fill="none" stroke="#d9d4c4" stroke-width="1"/>
+          </pattern>
+        </defs>
+        <rect width="560" height="380" fill="#f7f4ea"/>
+        <rect width="560" height="380" fill="url(#gp)"/>
+        <!-- 课件文字示意 -->
+        <rect x="34" y="30" width="210" height="15" rx="7" fill="#3a4664"/>
+        <rect x="34" y="58" width="330" height="10" rx="5" fill="#9aa3b8"/>
+        <rect x="34" y="78" width="290" height="10" rx="5" fill="#b6bdcf"/>
+        <!-- 坐标系与抛物线 -->
+        <path d="M70 330V150M50 330h220" stroke="#3a4664" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M70 150l-6 12h12zM270 330l-12-6v12z" fill="#3a4664"/>
+        <path d="M92 196 Q160 372 228 196" fill="none" stroke="#e5484d" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="160" cy="314" r="5" fill="#e5484d"/>
+        <text x="172" y="322" font-size="17" fill="#e5484d" font-weight="bold">顶点</text>
+        <!-- 正弦曲线 -->
+        <path d="M310 240h220" stroke="#9aa3b8" stroke-width="1.6" stroke-dasharray="5 5"/>
+        <path d="M312 240 q27-52 55 0 t55 0 t55 0 t53 0" fill="none" stroke="#2f7fe0" stroke-width="4" stroke-linecap="round"/>
+        <text x="436" y="176" font-size="17" fill="#2f7fe0" font-weight="bold">y = sin x</text>
+        <!-- 三角形与虚线立体感 -->
+        <path d="M356 356 L452 356 L404 292 Z" fill="rgba(45,212,191,.16)" stroke="#0d9488" stroke-width="3.4" stroke-linejoin="round"/>
+        <path d="M404 292 L404 356" stroke="#0d9488" stroke-width="2" stroke-dasharray="6 6"/>
+        <!-- 荧光笔标注 -->
+        <path d="M34 112h180" stroke="#ffc857" stroke-width="13" stroke-linecap="round" opacity=".55"/>
+        <path d="M34 112h180" stroke="#3a4664" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="mock-tools">
+      <span class="tool">↩</span>
+      <span class="tool on">✎</span>
+      <span class="tool">🖊</span>
+      <span class="tool">▭</span>
+      <span class="tool">△</span>
+      <span class="tool">ƒx</span>
+      <span class="swatch"><i style="background:#14181f"></i></span>
+      <span class="swatch"><i style="background:#e5484d"></i></span>
+      <span class="swatch"><i style="background:#2f7fe0"></i></span>
+      <span class="tool">▶</span>
+      <span class="tool">↪</span>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">功能</span>
+      <h2>为数学课堂而生的工具箱</h2>
+      <p>每一项都来自真实课堂：讲课件、画图形、截题讲评，一支触控笔全部搞定。</p>
+    </div>
+    <div class="features">
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4da3ff" stroke-width="2" stroke-linecap="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg></div>
+        <h3>PDF 课件批注</h3>
+        <p>导入 PDF 直接在页面上书写。<b>单页 / 无缝连续</b>两种显示，适合宽度一键贴合大屏，滚动翻页不卡顿。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4L8 20l-5 1 1-5z"/></svg></div>
+        <h3>三支笔，跟手不卡</h3>
+        <p>圆珠笔、钢笔、荧光笔，粗细 1–10pt，<b>黑红蓝</b>快捷色常显。针对低配核显大屏优化，快速连写也跟手。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffc857" stroke-width="2" stroke-linecap="round"><path d="M3 19c4-12 7-14 9-14s5 3 9 11"/><circle cx="12" cy="5" r="2" fill="#ffc857"/></svg></div>
+        <h3>手写停顿修正</h3>
+        <p>手画抛物线、正弦、余弦、任意三角形、光滑曲线，<b>停住 0.5 秒</b>自动变成标准图形；正常写字不会被误改。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4da3ff" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 5v8l-8 5-8-5V8z"/><path d="M4 8l8 5 8-5M12 13v8" stroke-dasharray="3 3"/></svg></div>
+        <h3>16 种数学图形</h3>
+        <p>坐标系、网格、三角形、长方体、圆柱、圆锥、球、四棱锥……<b>虚线与填充</b>按教材画法，拖拽即成图。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"><path d="M4 20V4M4 20h16"/><path d="M6 16c3-8 5-9 7-9s4 2 6 7"/></svg></div>
+        <h3>函数图像</h3>
+        <p>输入表达式即生成图像，如 <b>x²−2x+1</b>、sin x、1/x，自动<b>标注零点</b>，讲函数性质一目了然。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff6b6b" stroke-width="2" stroke-linecap="round"><rect x="4" y="7" width="13" height="13" rx="2" stroke-dasharray="4 3"/><path d="M17 7a5 5 0 105 5M22 7v5h-5"/></svg></div>
+        <h3>套索与顶点编辑</h3>
+        <p>框选任意元素<b>移动、缩放、旋转</b>；贝塞尔曲线与三角形的<b>顶点可拖拽</b>微调，图形随讲随改。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffc857" stroke-width="2" stroke-linecap="round"><path d="M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14"/></svg></div>
+        <h3>截图讲评</h3>
+        <p>框选题目区域，<b>复制到剪贴板</b>或<b>插入新页</b>继续批注讲评，试卷讲评不用再拍照投影。</p>
+      </div>
+      <div class="card">
+        <div class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4da3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H4zM12 16v3M8 21h8"/><path d="M10 8l5 3-5 3z" fill="#4da3ff"/></svg></div>
+        <h3>授课模式与导出</h3>
+        <p>遮罩胶带逐步揭示、激光笔指引、<b>授课全屏</b>、全套快捷键；板书导出 <b>PDF / PNG</b>，带作者签名。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="scenes">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">课堂场景</span>
+      <h2>一节课的三种打开方式</h2>
+    </div>
+    <div class="scenes">
+      <div class="scene">
+        <div class="no">场景 01</div>
+        <h3>讲新课：课件上直接写</h3>
+        <p>课前把课件 PDF 导入，无缝连续滚动讲到哪写到哪；画抛物线、正弦曲线停住半秒自动修正，板书工整又不打断思路。</p>
+      </div>
+      <div class="scene">
+        <div class="no">场景 02</div>
+        <h3>讲评课：截题到新页</h3>
+        <p>框选试卷上的典型题，一键插入新页放大讲评；遮罩胶带盖住答案，边讲边揭，学生的注意力跟着你的笔走。</p>
+      </div>
+      <div class="scene">
+        <div class="no">场景 03</div>
+        <h3>复习课：板书一键导出</h3>
+        <p>整节课的批注导出为 PDF 或长图发到班级群，带作者签名；函数图像与几何图形都是标准绘制，复习资料直接可用。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">安装说明</span>
+      <h2>三分钟装好，拷到希沃就能用</h2>
+      <p>安装包仅 3.38 MB，U 盘拷贝或直接在教室电脑下载都可以。</p>
+    </div>
+    <div class="install">
+      <div class="steps">
+        <div class="step">
+          <span class="n">1</span>
+          <div>
+            <h3>下载安装包</h3>
+            <p>打开<a href="https://github.com/ghj199212/zhimo-math-v2/actions/runs/51913119133" target="_blank" rel="noopener" style="color:var(--blue)">下载页</a>，登录 GitHub 后在页面下方 <b>Artifacts</b> 区点击 <code>zhimo-math-windows-installer</code> 下载。</p>
+          </div>
+        </div>
+        <div class="step">
+          <span class="n">2</span>
+          <div>
+            <h3>解压并运行</h3>
+            <p>解压下载的压缩包，双击里面的 <code>.exe</code> 安装程序，按提示完成安装（当前用户安装，无需管理员权限）。</p>
+          </div>
+        </div>
+        <div class="step">
+          <span class="n">3</span>
+          <div>
+            <h3>打开上课</h3>
+            <p>从桌面或开始菜单打开「知墨数学」，导入课件 PDF，拿起触控笔就能写。笔记保存在本机，自动保存。</p>
+          </div>
+        </div>
+      </div>
+      <div class="notes">
+        <h3>安装时可能遇到的提示</h3>
+        <ul>
+          <li><b>「Windows 已保护你的电脑 / 未知发布者」</b>：这是未购买代码签名证书的正常提示，点「更多信息 → 仍要运行」即可。</li>
+          <li><b>WebView2 运行时</b>：首次安装会自动下载（需联网）。教室电脑装有 Edge 浏览器时一般已自带，装完后日常使用无需联网。</li>
+          <li><b>系统要求</b>：Windows 10 / 11；针对 8GB 内存 + 核显的教室大屏优化，老机器也能流畅书写。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>知墨数学 v1.1.3 · 作者：高洪吉 · 为高中数学课堂而作</span>
+    <span>
+      <a href="https://github.com/ghj199212/zhimo-math-v2" target="_blank" rel="noopener">GitHub 仓库</a>
+      &nbsp;·&nbsp;
+      <a href="https://github.com/ghj199212/zhimo-math-v2/actions/runs/51913119133" target="_blank" rel="noopener">下载安装包</a>
+    </span>
+  </div>
+</footer>
+</body>
+</html>
