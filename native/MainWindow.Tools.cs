@@ -158,7 +158,7 @@ public partial class MainWindow
             });
             var btn = new Button
             {
-                Content = row, Padding = new Thickness(10, 6),
+                Content = row, Padding = new Thickness(10, 6, 10, 6),
                 Margin = new Thickness(0, 0, 0, 4), Cursor = Cursors.Hand,
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             };
@@ -630,9 +630,9 @@ public partial class MainWindow
             if (wasDrag) ScheduleSave();
             e.Handled = true;
         };
-        control.MouseDoubleClick += (_, e) =>
+        control.PreviewMouseDown += (_, e) =>
         {
-            if (control is TextBox box && _tool is Tool.Move or Tool.Text)
+            if (e.ClickCount == 2 && control is TextBox box && _tool is Tool.Move or Tool.Text)
             {
                 box.IsReadOnly = false;
                 box.Focus();
