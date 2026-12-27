@@ -1,0 +1,17 @@
+name: 构建原生版知墨数学
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: 发布原生版
+        run: dotnet publish native/ZhimoMath.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o publish-native-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhimo-math-native
+          path: publish-native-app
