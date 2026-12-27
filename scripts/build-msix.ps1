@@ -68,7 +68,7 @@ if ($LASTEXITCODE -ne 0) { throw "make-store-assets.py failed" }
 
 $manifest = Get-Content (Join-Path $root "packaging/msix/AppxManifest.xml") -Raw -Encoding UTF8
 $manifest = $manifest.Replace("__IDENTITY_NAME__", $IdentityName).Replace("__PUBLISHER__", $Publisher)
-$manifest = $manifest -replace 'Version="\d+\.\d+\.\d+\.\d+"', "Version=`"$Version`""
+$manifest = $manifest -replace '(\s)Version="\d+\.\d+\.\d+\.\d+"', "`$1Version=`"$Version`""
 # Write UTF-8 without BOM; makeappx accepts it.
 [IO.File]::WriteAllText((Join-Path $stage "AppxManifest.xml"), $manifest,
     (New-Object Text.UTF8Encoding($false)))
