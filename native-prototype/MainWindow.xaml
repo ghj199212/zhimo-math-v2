@@ -1,27 +1,28 @@
 <Window x:Class="ZhimoNative.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="知墨数学 · 原生书写原型">
+        Title="知墨数学 · 原生书写原型"
+        WindowState="Maximized">
     <Grid Background="#F2F5FA">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" Spacing="8" Padding="12" HorizontalAlignment="Center">
-            <Button x:Name="PenBtn" Content="圆珠笔" Click="OnPen"/>
-            <Button x:Name="MarkerBtn" Content="荧光笔" Click="OnMarker"/>
-            <Button x:Name="EraserBtn" Content="橡皮" Click="OnEraser"/>
-            <Button Content="黑" Click="OnBlack"/>
-            <Button Content="红" Click="OnRed"/>
-            <Button Content="蓝" Click="OnBlue"/>
-            <Button Content="细" Click="OnThin"/>
-            <Button Content="粗" Click="OnThick"/>
-            <Button Content="撤销" Click="OnUndo"/>
-            <Button Content="清屏" Click="OnClear"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="12">
+            <Button Content="圆珠笔" Click="OnPen" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="荧光笔" Click="OnMarker" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="橡皮" Click="OnEraser" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="黑" Click="OnBlack" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="红" Click="OnRed" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="蓝" Click="OnBlue" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="细" Click="OnThin" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="粗" Click="OnThick" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="撤销" Click="OnUndo" Margin="0,0,8,0" Padding="14,6"/>
+            <Button Content="清屏" Click="OnClear" Margin="0,0,8,0" Padding="14,6"/>
             <TextBlock Text="原生 InkCanvas 原型：对比速写白板延迟" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
         <Border Grid.Row="1" Margin="16" Background="White" CornerRadius="8">
-            <InkCanvas x:Name="Ink"/>
+            <InkCanvas x:Name="Ink" Background="White"/>
         </Border>
     </Grid>
 </Window>
