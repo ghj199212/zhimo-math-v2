@@ -22,8 +22,9 @@ public partial class MainWindow
         var page = CurrentPage;
         PageGrid.Width = page.Width;
         PageGrid.Height = page.Height;
-        Paper.Paper = page.Paper;
+        ApplyPageBackground();
         var bg = LoadBackgroundImage(page);
+        if (bg != null && _settings.InvertPdf) bg = InvertBitmap(bg);
         PageBackgroundImage.Source = bg;
         PageBackgroundImage.Visibility = bg == null ? Visibility.Collapsed : Visibility.Visible;
         Paper.Visibility = bg == null ? Visibility.Visible : Visibility.Collapsed;
@@ -41,6 +42,13 @@ public partial class MainWindow
     private void SyncCurrentPageToData()
     {
         if (_note == null) return;
+        if (_continuous)
+        {
+            // 连续模式下单页 Ink 是隐藏的旧画布，绝不能用它覆盖当前页笔迹
+            SyncContinuousToData();
+            _note.CurrentPage = _pageIndex;
+            return;
+        }
         SyncElementsFromCanvas();
         CurrentPage.StrokesIsf = InkCodec.ToBase64(Ink.Strokes);
         _note.CurrentPage = _pageIndex;
@@ -68,7 +76,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             SaveStateText.Text = "保存失败";
-            MessageBox.Show($"保存失败：{ex.Message}", "知墨数学",
+            MessageBox.Show($"保存失败：{ex.Message}", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -93,7 +101,7 @@ public partial class MainWindow
     }
 
     /// <summary>加载 PDF 页背景图（assets 目录文件）。</summary>
-    private BitmapImage? LoadBackgroundImage(PageData page)
+    private BitmapImage? LoadBackgroundImage(PageData page, int decodeWidth = 0)
     {
         if (_note == null || string.IsNullOrEmpty(page.BackgroundFile)) return null;
         try
@@ -103,6 +111,7 @@ public partial class MainWindow
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
+            if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
@@ -115,10 +124,12 @@ public partial class MainWindow
     private void UpdateCover()
     {
         if (_note == null || _note.Pages.Count == 0) return;
+        // 封面只取第一页：编辑其他页时不必每次保存都重渲染
+        if (_pageIndex != 0 && _note.CoverBase64.Length > 0) return;
         try
         {
             var page = _note.Pages[0];
-            var bmp = RenderVisual(BuildPageVisual(page), page.Width, page.Height,
+            var bmp = RenderVisual(BuildPageVisual(page, bgDecodeWidth: 720), page.Width, page.Height,
                                    360 / page.Width);
             var encoder = new JpegBitmapEncoder { QualityLevel = 72 };
             encoder.Frames.Add(BitmapFrame.Create(bmp));
@@ -141,25 +152,32 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) != true) return;
         SaveNow();
         var progress = new Progress<(int Done, int Total)>(t =>
-            SaveStateText.Text = t.Total > 0 ? $"导入 PDF {t.Done}/{t.Total} 页…" : $"导入 PDF 第 {t.Done} 页…");
+        {
+            // 笔记库里导入时编辑器状态栏不可见，进度同时写到窗口标题
+            string text = t.Total > 0 ? $"导入 PDF {t.Done}/{t.Total} 页…" : $"导入 PDF 第 {t.Done} 页…";
+            SaveStateText.Text = text;
+            Title = "知墨笔记 - " + text;
+        });
         try
         {
             var result = await PdfImport.ImportAsync(dlg.FileName, progress);
             OpenNote(result.Note);
             MessageBox.Show($"已导入 PDF，共 {result.PageCount} 页，可直接在页面上批注。",
-                "知墨数学", MessageBoxButton.OK, MessageBoxImage.Information);
+                "知墨笔记", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"导入 PDF 失败：{ex.Message}", "知墨数学",
+            MessageBox.Show($"导入 PDF 失败：{ex.Message}", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             RefreshLibrary();
         }
+        finally { Title = "知墨笔记"; }
     }
 
     // ---------------- 连续滚动模式（简化版） ----------------
     // 多页纵向连排，每页独立 InkCanvas 可直接书写；元素静态显示，
-    // 插入/文本编辑请切回单页模式。工具（笔/荧光/橡皮/套索）同步到各页。
+    // 插入/文本/套索/胶带/激光请切回单页模式（切过去会自动切回单页）。
+    // 笔/荧光/橡皮/移动同步到各页。
 
     private readonly List<InkCanvas> _contInks = new();
 
@@ -167,17 +185,24 @@ public partial class MainWindow
     {
         if (_note == null) { _continuous = on; return; }
         if (on == _continuous) return;
+        // 先按旧模式同步，再翻标志：进连续模式要同步单页画布，
+        // 出连续模式要同步各页画布，顺序反了会丢/覆盖笔迹
+        if (on) SyncCurrentPageToData(); else SyncContinuousToData();
         _continuous = on;
+        ClearUndoRedo();   // 撤销栈是单页快照，连续模式下用会写错页，直接清掉
         if (on)
         {
-            SyncCurrentPageToData();
+            _selectedElements.Clear();
+            Ink.Select(new StrokeCollection());
+            SelectionBar.Visibility = Visibility.Collapsed;
+            if (_tool is Tool.Lasso or Tool.Text or Tool.Tape or Tool.Laser)
+                SetTool(Tool.Move);   // 这些工具只在单页模式可用
             BuildContinuous();
             PageScroll.Visibility = Visibility.Collapsed;
             ContScroll.Visibility = Visibility.Visible;
         }
         else
         {
-            SyncContinuousToData();
             ContScroll.Visibility = Visibility.Collapsed;
             PageScroll.Visibility = Visibility.Visible;
             LoadPage(_pageIndex, syncPrevious: false);
@@ -194,8 +219,14 @@ public partial class MainWindow
             var page = _note.Pages[i];
             int index = i;
             var grid = new Grid { Width = page.Width, Height = page.Height, ClipToBounds = true };
-            grid.Children.Add(new PaperBackground { Paper = page.Paper });
+            grid.Children.Add(new PaperBackground
+            {
+                Paper = page.Paper,
+                BgColor = ParseColor(page.BgColor),
+                Spacing = page.Spacing,
+            });
             var bg = LoadBackgroundImage(page);
+            if (bg != null && _settings.InvertPdf) bg = InvertBitmap(bg);
             if (bg != null)
                 grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
 
@@ -217,6 +248,11 @@ public partial class MainWindow
             };
             ink.StrokeCollected += (_, _) => OnContStroke(index, ink);
             ink.StrokeErased += (_, _) => OnContStroke(index, ink);
+            ink.PreviewTouchDown += (_, e) =>
+            {
+                if (!_settings.FingerDraw && _tool is Tool.Ball or Tool.Fountain or Tool.Marker)
+                    e.Handled = true;
+            };
             ink.PreviewStylusDown += (_, _) => _pageIndex = index;
             ink.PreviewMouseDown += (_, _) => _pageIndex = index;
             grid.Children.Add(ink);
@@ -252,6 +288,8 @@ public partial class MainWindow
     private void SyncContinuousToData()
     {
         if (_note == null) return;
+        // 页数与画布数不一致说明刚增删页还没重建，此时同步会把笔迹写到错页
+        if (_contInks.Count != _note.Pages.Count) return;
         for (int i = 0; i < _contInks.Count && i < _note.Pages.Count; i++)
             _note.Pages[i].StrokesIsf = InkCodec.ToBase64(_contInks[i].Strokes);
     }
@@ -262,9 +300,13 @@ public partial class MainWindow
         {
             ink.EditingMode = Ink.EditingMode;
             ink.DefaultDrawingAttributes = CurrentPenAttrs();
-            ink.EraserShape = new EllipseStylusShape(30, 30);
+            ink.EraserShape = new EllipseStylusShape(_settings.EraserSize, _settings.EraserSize);
             ink.IsHitTestVisible = Ink.IsHitTestVisible;
         }
+        // 手指不绘图时允许手指上下滑动翻页；手指绘图开着则不抢手势
+        ContScroll.PanningMode = _settings.FingerDraw &&
+            _tool is Tool.Ball or Tool.Fountain or Tool.Marker
+            ? PanningMode.None : PanningMode.VerticalOnly;
     }
 
     // ---------------- 页操作 ----------------
@@ -279,9 +321,11 @@ public partial class MainWindow
             Width = cur.Width,
             Height = cur.Height,
             Paper = cur.Paper,
+            BgColor = cur.BgColor,
+            Spacing = cur.Spacing,
         });
-        RebuildThumbs();
         if (_continuous) BuildContinuous();
+        RebuildThumbs();
         LoadPage(_pageIndex + 1, syncPrevious: false);
         ScheduleSave();
     }
@@ -291,8 +335,8 @@ public partial class MainWindow
         if (_note == null) return;
         SyncCurrentPageToData();
         _note.Pages.Insert(_pageIndex + 1, CurrentPage.Clone());
-        RebuildThumbs();
         if (_continuous) BuildContinuous();
+        RebuildThumbs();
         LoadPage(_pageIndex + 1, syncPrevious: false);
         ScheduleSave();
     }
@@ -302,7 +346,7 @@ public partial class MainWindow
         if (_note == null) return;
         if (_note.Pages.Count <= 1)
         {
-            MessageBox.Show("至少保留一页。", "知墨数学",
+            MessageBox.Show("至少保留一页。", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -310,29 +354,17 @@ public partial class MainWindow
         var page = CurrentPage;
         bool hasContent = page.StrokesIsf.Length > 0 || page.Elements.Count > 0;
         if (hasContent &&
-            MessageBox.Show("确定删除当前页吗？", "知墨数学",
+            MessageBox.Show("确定删除当前页吗？", "知墨笔记",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         _note.Pages.RemoveAt(_pageIndex);
+        if (_continuous) BuildContinuous();   // 否则已删页还显示、笔迹同步错位
         RebuildThumbs();
         LoadPage(Math.Min(_pageIndex, _note.Pages.Count - 1), syncPrevious: false);
         ScheduleSave();
     }
 
-    private void OnTemplateMenu(object sender, RoutedEventArgs e)
-    {
-        TemplatePopup.PlacementTarget = BtnTemplate;
-        TemplatePopup.IsOpen = true;
-    }
-
-    private void OnTemplatePick(object sender, RoutedEventArgs e)
-    {
-        if (_note == null || sender is not Button { Tag: string paper }) return;
-        CurrentPage.Paper = paper;
-        Paper.Paper = paper;
-        TemplatePopup.IsOpen = false;
-        ScheduleSave();
-    }
+    private void OnTemplateMenu(object sender, RoutedEventArgs e) => ShowTemplatePanel();
 
     private void OnToggleOrientation(object sender, RoutedEventArgs e)
     {
@@ -342,7 +374,7 @@ public partial class MainWindow
         (page.Width, page.Height) = (page.Height, page.Width);
         PageGrid.Width = page.Width;
         PageGrid.Height = page.Height;
-        FitPage();
+        if (_continuous) BuildContinuous(); else FitPage();
         ScheduleSave();
     }
 
@@ -363,7 +395,7 @@ public partial class MainWindow
             index >= _thumbs.Count) return;
         if (index == _pageIndex) SyncCurrentPageToData();
         var page = _note.Pages[index];
-        var visual = BuildPageVisual(page);
+        var visual = BuildPageVisual(page, bgDecodeWidth: 440);
         double scale = 220 / page.Width;
         _thumbs[index].Thumb = RenderVisual(visual, page.Width, page.Height, scale);
         _thumbs[index].Label = $"第 {index + 1} 页";
@@ -375,7 +407,7 @@ public partial class MainWindow
     {
         PageGrid.LayoutTransform = new ScaleTransform(_zoom, _zoom);
         ContPanel.LayoutTransform = new ScaleTransform(_zoom, _zoom);
-        ZoomText.Text = $"{Math.Round(_zoom * 100)}%";
+        BtnZoomText.Content = $"{Math.Round(_zoom * 100)}%";
     }
 
     private void SetZoom(double zoom)
@@ -466,34 +498,30 @@ public partial class MainWindow
     // ---------------- 导出 ----------------
 
     /// <summary>构建一页的离屏视觉（纸纹+元素+笔迹），供缩略图与导出。</summary>
-    private Grid BuildPageVisual(PageData page)
+    private Grid BuildPageVisual(PageData page, int bgDecodeWidth = 0)
     {
-        var grid = new Grid { Width = page.Width, Height = page.Height, Background = Brushes.White };
-        grid.Children.Add(new PaperBackground { Paper = page.Paper });
+        var grid = new Grid
+        {
+            Width = page.Width, Height = page.Height,
+            Background = new SolidColorBrush(ParseColor(page.BgColor)),
+        };
+        grid.Children.Add(new PaperBackground
+        {
+            Paper = page.Paper,
+            BgColor = ParseColor(page.BgColor),
+            Spacing = page.Spacing,
+        });
+        // PDF 页背景图必须进缩略图/封面/导出（此前漏了，缩略图空白）；
+        // 缩略图/封面传小 decodeWidth，避免每页全尺寸解码 1600px PNG 卡 UI
+        var bg = LoadBackgroundImage(page, bgDecodeWidth);
+        if (bg != null && _settings.InvertPdf) bg = InvertBitmap(bg);
+        if (bg != null)
+            grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
 
         var canvas = new Canvas();
         foreach (var el in page.Elements)
         {
-            FrameworkElement? visual = null;
-            if (el.Kind == "image")
-            {
-                var bmp = ImageFromBase64(el.ImageBase64);
-                if (bmp != null)
-                    visual = new Image { Source = bmp, Width = el.W, Height = el.H, Stretch = Stretch.Fill };
-            }
-            else
-            {
-                visual = new TextBlock
-                {
-                    Text = el.Text,
-                    FontSize = el.FontSize,
-                    Foreground = new SolidColorBrush(ParseColor(el.Color)),
-                    TextWrapping = TextWrapping.Wrap,
-                    Width = el.W,
-                    Height = el.H,
-                    FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, sans-serif"),
-                };
-            }
+            var visual = BuildStaticElement(el);
             if (visual == null) continue;
             Canvas.SetLeft(visual, el.X);
             Canvas.SetTop(visual, el.Y);
@@ -506,7 +534,7 @@ public partial class MainWindow
             Background = Brushes.Transparent,
             EditingMode = InkCanvasEditingMode.None,
             Strokes = new System.Windows.Ink.StrokeCollection(
-                InkCodec.FromBase64(page.StrokesIsf).Select(s => s.Clone())),
+                InkCodec.FromBase64(page.StrokesIsf).Select(st => st.Clone())),
         };
         grid.Children.Add(ink);
 
@@ -514,6 +542,42 @@ public partial class MainWindow
         grid.Arrange(new Rect(0, 0, page.Width, page.Height));
         grid.UpdateLayout();
         return grid;
+    }
+
+    /// <summary>反转位图颜色（反转 PDF 颜色设置）。</summary>
+    private static BitmapImage InvertBitmap(BitmapImage source)
+    {
+        try
+        {
+            var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            int w = converted.PixelWidth, h = converted.PixelHeight;
+            int stride = w * 4;
+            var pixels = new byte[stride * h];
+            converted.CopyPixels(pixels, stride, 0);
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = (byte)(255 - pixels[i]);
+                pixels[i + 1] = (byte)(255 - pixels[i + 1]);
+                pixels[i + 2] = (byte)(255 - pixels[i + 2]);
+            }
+            var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+            wb.WritePixels(new Int32Rect(0, 0, w, h), pixels, stride, 0);
+            wb.Freeze();
+            // 转回 BitmapImage 保持返回类型一致
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(wb));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            ms.Position = 0;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch { return source; }
     }
 
     /// <summary>元素静态视觉（缩略图/导出/连续滚动共用）。</summary>
@@ -525,6 +589,7 @@ public partial class MainWindow
                 ? new Image { Source = bmp, Width = el.W, Height = el.H, Stretch = Stretch.Fill }
                 : null,
             "graph" => new GraphView(el) { Width = el.W, Height = el.H },
+            "shape" => new ShapeView(el),
             "tape" => BuildTapeVisual(el),
             _ => new TextBlock
             {
@@ -544,7 +609,8 @@ public partial class MainWindow
 
     internal static Border BuildTapeVisual(ElementData el)
     {
-        var color = ParseColor(el.Color);
+        // 浮动条「填充」改的是 FillColor，胶带底色优先用它，否则填充对胶带无效
+        var color = ParseColor(string.IsNullOrEmpty(el.FillColor) ? el.Color : el.FillColor);
         return new Border
         {
             Width = el.W,
@@ -586,13 +652,21 @@ public partial class MainWindow
             FileName = $"{SafeFileName(_note.Title)}-第{_pageIndex + 1}页.png",
         };
         if (dlg.ShowDialog(this) != true) return;
-        var page = CurrentPage;
-        var bmp = RenderVisual(BuildPageVisual(page), page.Width, page.Height, 2);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bmp));
-        using var fs = new FileStream(dlg.FileName, FileMode.Create);
-        encoder.Save(fs);
-        MessageBox.Show("已导出 PNG。", "知墨数学", MessageBoxButton.OK, MessageBoxImage.Information);
+        try
+        {
+            var page = CurrentPage;
+            var bmp = RenderVisual(BuildPageVisual(page), page.Width, page.Height, 2);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var fs = new FileStream(dlg.FileName, FileMode.Create);
+            encoder.Save(fs);
+            MessageBox.Show("已导出 PNG。", "知墨笔记", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"导出 PNG 失败：{ex.Message}", "知墨笔记",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnExportPdf(object sender, RoutedEventArgs e)
@@ -611,12 +685,12 @@ public partial class MainWindow
                 .Select(p => RenderVisual(BuildPageVisual(p), p.Width, p.Height, 1.5))
                 .ToList();
             PdfExport.Write(dlg.FileName, pages);
-            MessageBox.Show($"已导出 PDF（{pages.Count} 页）。", "知墨数学",
+            MessageBox.Show($"已导出 PDF（{pages.Count} 页）。", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"导出 PDF 失败：{ex.Message}", "知墨数学",
+            MessageBox.Show($"导出 PDF 失败：{ex.Message}", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -624,7 +698,7 @@ public partial class MainWindow
     private static string SafeFileName(string name)
     {
         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-        return name.Length == 0 ? "知墨数学" : name;
+        return name.Length == 0 ? "知墨笔记" : name;
     }
 
     internal static Color ParseColor(string hex)
