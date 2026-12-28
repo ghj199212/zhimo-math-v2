@@ -23,6 +23,10 @@ public partial class MainWindow
         PageGrid.Width = page.Width;
         PageGrid.Height = page.Height;
         Paper.Paper = page.Paper;
+        var bg = LoadBackgroundImage(page);
+        PageBackgroundImage.Source = bg;
+        PageBackgroundImage.Visibility = bg == null ? Visibility.Collapsed : Visibility.Visible;
+        Paper.Visibility = bg == null ? Visibility.Visible : Visibility.Collapsed;
         Ink.Strokes = InkCodec.FromBase64(page.StrokesIsf);
         RebuildElements();
         ClearUndoRedo();
@@ -57,6 +61,7 @@ public partial class MainWindow
         try
         {
             SyncCurrentPageToData();
+            UpdateCover();
             Store.Save(_note);
             SaveStateText.Text = $"已保存 {DateTime.Now:HH:mm:ss}";
         }
@@ -72,7 +77,197 @@ public partial class MainWindow
     {
         if (_suppressPageSelection || _note == null) return;
         int idx = PageList.SelectedIndex;
-        if (idx >= 0 && idx != _pageIndex) LoadPage(idx);
+        if (idx < 0 || idx == _pageIndex) return;
+        if (_continuous)
+        {
+            _pageIndex = idx;
+            if (idx < ContPanel.Children.Count &&
+                ContPanel.Children[idx] is FrameworkElement fe)
+            {
+                double y = fe.TranslatePoint(new Point(0, 0), ContPanel).Y * _zoom;
+                ContScroll.ScrollToVerticalOffset(Math.Max(0, y - 20));
+            }
+            return;
+        }
+        LoadPage(idx);
+    }
+
+    /// <summary>加载 PDF 页背景图（assets 目录文件）。</summary>
+    private BitmapImage? LoadBackgroundImage(PageData page)
+    {
+        if (_note == null || string.IsNullOrEmpty(page.BackgroundFile)) return null;
+        try
+        {
+            string path = Store.AssetPath(_note.Id, page.BackgroundFile);
+            if (!File.Exists(path)) return null;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>生成笔记库封面（第一页小图 JPEG base64）。</summary>
+    private void UpdateCover()
+    {
+        if (_note == null || _note.Pages.Count == 0) return;
+        try
+        {
+            var page = _note.Pages[0];
+            var bmp = RenderVisual(BuildPageVisual(page), page.Width, page.Height,
+                                   360 / page.Width);
+            var encoder = new JpegBitmapEncoder { QualityLevel = 72 };
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            _note.CoverBase64 = Convert.ToBase64String(ms.ToArray());
+        }
+        catch { /* 封面失败不影响保存 */ }
+    }
+
+    // ---------------- PDF 导入 ----------------
+
+    private async void OnImportPdf(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "PDF 文档|*.pdf",
+            Title = "导入 PDF 批注",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        SaveNow();
+        var progress = new Progress<(int Done, int Total)>(t =>
+            SaveStateText.Text = $"导入 PDF {t.Done}/{t.Total} 页…");
+        try
+        {
+            var result = await PdfImport.ImportAsync(dlg.FileName, progress);
+            OpenNote(result.Note);
+            MessageBox.Show($"已导入 PDF，共 {result.PageCount} 页，可直接在页面上批注。",
+                "知墨数学", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"导入 PDF 失败：{ex.Message}", "知墨数学",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            RefreshLibrary();
+        }
+    }
+
+    // ---------------- 连续滚动模式（简化版） ----------------
+    // 多页纵向连排，每页独立 InkCanvas 可直接书写；元素静态显示，
+    // 插入/文本编辑请切回单页模式。工具（笔/荧光/橡皮/套索）同步到各页。
+
+    private readonly List<InkCanvas> _contInks = new();
+
+    private void SetContinuous(bool on)
+    {
+        if (_note == null) { _continuous = on; return; }
+        if (on == _continuous) return;
+        _continuous = on;
+        if (on)
+        {
+            SyncCurrentPageToData();
+            BuildContinuous();
+            PageScroll.Visibility = Visibility.Collapsed;
+            ContScroll.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SyncContinuousToData();
+            ContScroll.Visibility = Visibility.Collapsed;
+            PageScroll.Visibility = Visibility.Visible;
+            LoadPage(_pageIndex, syncPrevious: false);
+        }
+    }
+
+    private void BuildContinuous()
+    {
+        ContPanel.Children.Clear();
+        _contInks.Clear();
+        if (_note == null) return;
+        for (int i = 0; i < _note.Pages.Count; i++)
+        {
+            var page = _note.Pages[i];
+            int index = i;
+            var grid = new Grid { Width = page.Width, Height = page.Height, ClipToBounds = true };
+            grid.Children.Add(new PaperBackground { Paper = page.Paper });
+            var bg = LoadBackgroundImage(page);
+            if (bg != null)
+                grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
+            var bg = LoadBackgroundImage(page);
+        if (bg != null)
+            grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
+
+        var canvas = new Canvas();
+        foreach (var el in page.Elements)
+        {
+            var visual = BuildStaticElement(el);
+            if (visual == null) continue;
+            Canvas.SetLeft(visual, el.X);
+            Canvas.SetTop(visual, el.Y);
+            canvas.Children.Add(visual);
+        }
+        grid.Children.Add(canvas);
+            var ink = new InkCanvas
+            {
+                Background = Brushes.Transparent,
+                Strokes = InkCodec.FromBase64(page.StrokesIsf),
+                Tag = index,
+            };
+            ink.StrokeCollected += (_, _) => OnContStroke(index, ink);
+            ink.StrokeErased += (_, _) => OnContStroke(index, ink);
+            ink.PreviewStylusDown += (_, _) => _pageIndex = index;
+            ink.PreviewMouseDown += (_, _) => _pageIndex = index;
+            grid.Children.Add(ink);
+            _contInks.Add(ink);
+
+            var border = new Border
+            {
+                Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xB9, 0xC6, 0xD8)),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 0, 22),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = grid,
+            };
+            border.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 14, ShadowDepth = 2, Opacity = 0.22,
+            };
+            ContPanel.Children.Add(border);
+        }
+        ApplyToolToContinuous();
+        ContPanel.LayoutTransform = new ScaleTransform(_zoom, _zoom);
+    }
+
+    private void OnContStroke(int index, InkCanvas ink)
+    {
+        if (_note == null || index >= _note.Pages.Count) return;
+        _pageIndex = index;
+        _note.Pages[index].StrokesIsf = InkCodec.ToBase64(ink.Strokes);
+        ScheduleSave();
+    }
+
+    private void SyncContinuousToData()
+    {
+        if (_note == null) return;
+        for (int i = 0; i < _contInks.Count && i < _note.Pages.Count; i++)
+            _note.Pages[i].StrokesIsf = InkCodec.ToBase64(_contInks[i].Strokes);
+    }
+
+    internal void ApplyToolToContinuous()
+    {
+        foreach (var ink in _contInks)
+        {
+            ink.EditingMode = Ink.EditingMode;
+            ink.DefaultDrawingAttributes = CurrentPenAttrs();
+            ink.EraserShape = new EllipseStylusShape(30, 30);
+            ink.IsHitTestVisible = Ink.IsHitTestVisible;
+        }
     }
 
     // ---------------- 页操作 ----------------
@@ -89,6 +284,7 @@ public partial class MainWindow
             Paper = cur.Paper,
         });
         RebuildThumbs();
+        if (_continuous) BuildContinuous();
         LoadPage(_pageIndex + 1, syncPrevious: false);
         ScheduleSave();
     }
@@ -99,6 +295,7 @@ public partial class MainWindow
         SyncCurrentPageToData();
         _note.Pages.Insert(_pageIndex + 1, CurrentPage.Clone());
         RebuildThumbs();
+        if (_continuous) BuildContinuous();
         LoadPage(_pageIndex + 1, syncPrevious: false);
         ScheduleSave();
     }
@@ -180,6 +377,7 @@ public partial class MainWindow
     private void ApplyZoom()
     {
         PageGrid.LayoutTransform = new ScaleTransform(_zoom, _zoom);
+        ContPanel.LayoutTransform = new ScaleTransform(_zoom, _zoom);
         ZoomText.Text = $"{Math.Round(_zoom * 100)}%";
     }
 
@@ -321,6 +519,56 @@ public partial class MainWindow
         return grid;
     }
 
+    /// <summary>元素静态视觉（缩略图/导出/连续滚动共用）。</summary>
+    internal FrameworkElement? BuildStaticElement(ElementData el)
+    {
+        FrameworkElement? visual = el.Kind switch
+        {
+            "image" => ImageFromBase64(el.ImageBase64) is { } bmp
+                ? new Image { Source = bmp, Width = el.W, Height = el.H, Stretch = Stretch.Fill }
+                : null,
+            "graph" => new GraphView(el) { Width = el.W, Height = el.H },
+            "tape" => BuildTapeVisual(el),
+            _ => new TextBlock
+            {
+                Text = el.Text,
+                FontSize = el.FontSize,
+                Foreground = new SolidColorBrush(ParseColor(el.Color)),
+                TextWrapping = TextWrapping.Wrap,
+                Width = el.W,
+                Height = el.H,
+                FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, sans-serif"),
+            },
+        };
+        if (visual != null && el.Rotation != 0)
+            visual.RenderTransform = new RotateTransform(el.Rotation, el.W / 2, el.H / 2);
+        return visual;
+    }
+
+    internal static Border BuildTapeVisual(ElementData el)
+    {
+        var color = ParseColor(el.Color);
+        return new Border
+        {
+            Width = el.W,
+            Height = el.H,
+            CornerRadius = new CornerRadius(6),
+            Background = el.TapeHidden
+                ? new SolidColorBrush(Color.FromArgb(235, color.R, color.G, color.B))
+                : new SolidColorBrush(Color.FromArgb(45, color.R, color.G, color.B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(160, color.R, color.G, color.B)),
+            BorderThickness = new Thickness(1.5),
+            Child = new TextBlock
+            {
+                Text = el.TapeHidden ? "点击揭开" : "",
+                FontSize = 13,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+    }
+
     private static BitmapSource RenderVisual(Visual visual, double width, double height, double scale)
     {
         int pw = Math.Max(1, (int)Math.Round(width * scale));
@@ -334,7 +582,7 @@ public partial class MainWindow
     private void OnExportPng(object sender, RoutedEventArgs e)
     {
         if (_note == null) return;
-        SyncCurrentPageToData();
+        if (_continuous) SyncContinuousToData(); else SyncCurrentPageToData();
         var dlg = new SaveFileDialog
         {
             Filter = "PNG 图片|*.png",
@@ -353,7 +601,7 @@ public partial class MainWindow
     private void OnExportPdf(object sender, RoutedEventArgs e)
     {
         if (_note == null) return;
-        SyncCurrentPageToData();
+        if (_continuous) SyncContinuousToData(); else SyncCurrentPageToData();
         var dlg = new SaveFileDialog
         {
             Filter = "PDF 文档|*.pdf",
