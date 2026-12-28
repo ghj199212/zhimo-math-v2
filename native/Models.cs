@@ -8,7 +8,7 @@ namespace ZhimoMath;
 public sealed class ElementData
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Kind { get; set; } = "text";          // text | image
+    public string Kind { get; set; } = "text";          // text | image | tape | graph
     public double X { get; set; }
     public double Y { get; set; }
     public double W { get; set; } = 320;
@@ -17,6 +17,14 @@ public sealed class ElementData
     public double FontSize { get; set; } = 28;
     public string Color { get; set; } = "#1C2436";
     public string ImageBase64 { get; set; } = "";       // PNG base64
+    public double Rotation { get; set; }                 // 元素旋转角（度）
+    public bool TapeHidden { get; set; } = true;         // 胶带：true=遮住，false=揭开
+    public string Expr { get; set; } = "";               // 函数图像表达式
+    public double XMin { get; set; } = -6;
+    public double XMax { get; set; } = 6;
+    public double YMin { get; set; } = -4;
+    public double YMax { get; set; } = 4;
+    public bool ShowRoots { get; set; } = true;
     public ElementData Clone() => (ElementData)MemberwiseClone();
 }
 
@@ -26,6 +34,7 @@ public sealed class PageData
     public double Width { get; set; } = 1120;
     public double Height { get; set; } = 760;
     public string Paper { get; set; } = "grid";         // plain | ruled | grid | dots
+    public string BackgroundFile { get; set; } = "";    // PDF 页图文件名（相对 assets 目录），空=无背景
     public string StrokesIsf { get; set; } = "";        // StrokeCollection ISF 的 base64
     public List<ElementData> Elements { get; set; } = new();
 
@@ -35,6 +44,7 @@ public sealed class PageData
         Width = Width,
         Height = Height,
         Paper = Paper,
+        BackgroundFile = BackgroundFile,
         StrokesIsf = StrokesIsf,
         Elements = Elements.Select(e => e.Clone()).ToList(),
     };
@@ -47,6 +57,10 @@ public sealed class NoteData
     public long Created { get; set; } = DateTimeOffset.Now.ToUnixTimeMilliseconds();
     public long Updated { get; set; } = DateTimeOffset.Now.ToUnixTimeMilliseconds();
     public int CurrentPage { get; set; }
+    public string Folder { get; set; } = "我的讲义";
+    public bool Favorite { get; set; }
+    public bool Trashed { get; set; }
+    public string CoverBase64 { get; set; } = "";        // 笔记库封面缩略图 JPEG base64
     public List<PageData> Pages { get; set; } = new() { new PageData() };
 }
 
@@ -57,6 +71,11 @@ public sealed class NoteMeta
     public string Title { get; set; } = "";
     public long Updated { get; set; }
     public int Pages { get; set; }
+    public string Folder { get; set; } = "我的讲义";
+    public bool Favorite { get; set; }
+    public bool Trashed { get; set; }
+    public string CoverBase64 { get; set; } = "";
+    public string FavoriteMark => Favorite ? "★" : "☆";
     public string UpdatedText =>
         DateTimeOffset.FromUnixTimeMilliseconds(Updated).LocalDateTime.ToString("yyyy-MM-dd HH:mm");
     public string PagesText => $"{Pages} 页";
@@ -91,6 +110,10 @@ public static class Store
                         Title = note.Title,
                         Updated = note.Updated,
                         Pages = note.Pages.Count,
+                        Folder = string.IsNullOrWhiteSpace(note.Folder) ? "我的讲义" : note.Folder,
+                        Favorite = note.Favorite,
+                        Trashed = note.Trashed,
+                        CoverBase64 = note.CoverBase64,
                     });
                 }
                 catch { /* 单个文件损坏不影响列表 */ }
@@ -124,7 +147,20 @@ public static class Store
     public static void Delete(string id)
     {
         try { File.Delete(PathOf(id)); } catch { /* 忽略 */ }
+        try
+        {
+            string dir = AssetsDir(id);
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+        catch { /* 忽略 */ }
     }
+
+    /// <summary>PDF 页图等大文件存这里：notes\{id}-assets\</summary>
+    public static string AssetsDir(string noteId) =>
+        Path.Combine(DataDir, noteId + "-assets");
+
+    public static string AssetPath(string noteId, string fileName) =>
+        Path.Combine(AssetsDir(noteId), fileName);
 }
 
 /// <summary>StrokeCollection 与 ISF base64 互转。</summary>
