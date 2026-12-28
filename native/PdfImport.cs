@@ -31,6 +31,8 @@ public static class PdfImport
 
         int i = 0;
         var options = new RenderOptions(Width: 1600, WithAspectRatio: true);
+        try
+        {
         foreach (var bitmap in Conversion.ToImages(pdf, options: options))
         {
             using (bitmap)
@@ -61,5 +63,12 @@ public static class PdfImport
         if (i <= 0) throw new InvalidOperationException("这个 PDF 没有页面。");
         Store.Save(note);
         return new Result(note, i);
+        }
+        catch
+        {
+            // 导入失败不留孤儿 assets 目录（没有笔记文件指向它）
+            try { Directory.Delete(assets, recursive: true); } catch { /* 忽略 */ }
+            throw;
+        }
     }
 }
