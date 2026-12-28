@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Ink;
@@ -14,65 +13,70 @@ namespace ZhimoMath;
 /// <summary>工具：笔/荧光/橡皮/套索/移动/文本、颜色粗细、图形插入、停顿修正、撤销重做、元素编辑。</summary>
 public partial class MainWindow
 {
-    private static readonly string[] Palette =
-        { "#1C2436", "#2464E9", "#ED4049", "#19A469", "#F49A23", "#9659E8", "#FFDB30", "#FFFFFF" };
-    private static readonly double[] ThicknessSteps = { 1, 2, 3, 4, 6, 8, 10 };
 
     // ---------------- 工具切换 ----------------
 
     private void SetTool(Tool tool)
     {
+        // 套索/文本/胶带/激光只在单页画布上工作，连续模式下点它们先切回单页，
+        // 否则操作的是隐藏的单页画布、界面上什么都看不到
+        if (_continuous && tool is Tool.Lasso or Tool.Text or Tool.Tape or Tool.Laser)
+            SetContinuous(false);
         _tool = tool;
-        ToolBall.IsChecked = tool == Tool.Ball;
-        ToolFountain.IsChecked = tool == Tool.Fountain;
+        ToolPen.IsChecked = tool is Tool.Ball or Tool.Fountain;
         ToolMarker.IsChecked = tool == Tool.Marker;
         ToolEraser.IsChecked = tool == Tool.Eraser;
         ToolLasso.IsChecked = tool == Tool.Lasso;
         ToolMove.IsChecked = tool == Tool.Move;
         ToolTape.IsChecked = tool == Tool.Tape;
         ToolLaser.IsChecked = tool == Tool.Laser;
+        PenLabel.Text = tool == Tool.Fountain ? "钢笔" : "圆珠笔";
 
-        bool inkOnTop = tool is Tool.Ball or Tool.Fountain or Tool.Marker
+        bool rectLasso = tool == Tool.Lasso && _settings.LassoMode == "rect";
+        LassoRectCanvas.Visibility = rectLasso ? Visibility.Visible : Visibility.Collapsed;
+        bool inkOnTop = !rectLasso && tool is Tool.Ball or Tool.Fountain or Tool.Marker
                               or Tool.Eraser or Tool.Lasso;
         Ink.IsHitTestVisible = inkOnTop;
         Ink.EditingMode = tool switch
         {
             Tool.Ball or Tool.Fountain or Tool.Marker => InkCanvasEditingMode.Ink,
-            Tool.Eraser => _eraserByStroke
+            Tool.Eraser => _settings.EraserByStroke
                 ? InkCanvasEditingMode.EraseByStroke
                 : InkCanvasEditingMode.EraseByPoint,
-            Tool.Lasso => InkCanvasEditingMode.Select,
+            Tool.Lasso when !rectLasso => InkCanvasEditingMode.Select,
             _ => InkCanvasEditingMode.None,
         };
         if (tool == Tool.Eraser)
-            Ink.EraserShape = new EllipseStylusShape(30, 30);
+            Ink.EraserShape = new EllipseStylusShape(_settings.EraserSize, _settings.EraserSize);
         ApplyPen();
+        BuildQuickColors();
         if (_continuous) ApplyToolToContinuous();
     }
 
     private DrawingAttributes CurrentPenAttrs()
     {
-        var attrs = new DrawingAttributes
-        {
-            Color = _color,
-            FitToCurve = true,
-        };
+        var attrs = new DrawingAttributes { FitToCurve = true };
         switch (_tool)
         {
             case Tool.Marker:
+                attrs.Color = Color.FromArgb(
+                    (byte)Math.Clamp(_markerOpacity * 255, 30, 255),
+                    _markerColor.R, _markerColor.G, _markerColor.B);
                 attrs.IsHighlighter = true;
                 attrs.StylusTip = StylusTip.Rectangle;
-                attrs.Width = attrs.Height = _thickness * 6;
+                attrs.Width = attrs.Height = _markerThickness * 6;
                 attrs.IgnorePressure = true;
                 break;
             case Tool.Fountain:
+                attrs.Color = _penColor;
                 attrs.StylusTip = StylusTip.Ellipse;
-                attrs.Width = attrs.Height = _thickness * 1.7;
-                attrs.IgnorePressure = false;      // 压感
+                attrs.Width = attrs.Height = _penThickness * 1.7;
+                attrs.IgnorePressure = !_settings.Pressure;   // 压感开关
                 break;
             default:                                // 圆珠笔：固定粗细
+                attrs.Color = _penColor;
                 attrs.StylusTip = StylusTip.Ellipse;
-                attrs.Width = attrs.Height = _thickness;
+                attrs.Width = attrs.Height = _penThickness;
                 attrs.IgnorePressure = true;
                 break;
         }
@@ -82,14 +86,39 @@ public partial class MainWindow
     private void ApplyPen()
     {
         Ink.DefaultDrawingAttributes = CurrentPenAttrs();
-        ColorDot.Fill = new SolidColorBrush(_color);
-        ThicknessLabel.Text = $"粗细 {_thickness:0}";
+        if (_continuous) ApplyToolToContinuous();
     }
 
-    private void OnToolBall(object sender, RoutedEventArgs e) => SetTool(Tool.Ball);
-    private void OnToolFountain(object sender, RoutedEventArgs e) => SetTool(Tool.Fountain);
-    private void OnToolMarker(object sender, RoutedEventArgs e) => SetTool(Tool.Marker);
-    private void OnToolLasso(object sender, RoutedEventArgs e) => SetTool(Tool.Lasso);
+    private void OnToolPen(object sender, RoutedEventArgs e)
+    {
+        if (_tool is Tool.Ball or Tool.Fountain)
+        {
+            ToolPen.IsChecked = true;   // ToggleButton 已自动取消勾选，恢复
+            ShowPenPanel();             // 再点打开笔选项卡
+        }
+        else SetTool(_settings.PenKind == "fountain" ? Tool.Fountain : Tool.Ball);
+    }
+
+    private void OnToolMarker(object sender, RoutedEventArgs e)
+    {
+        if (_tool == Tool.Marker)
+        {
+            ToolMarker.IsChecked = true;
+            ShowMarkerPanel();
+        }
+        else SetTool(Tool.Marker);
+    }
+
+    private void OnToolLasso(object sender, RoutedEventArgs e)
+    {
+        if (_tool == Tool.Lasso)
+        {
+            ToolLasso.IsChecked = true;
+            ShowLassoPanel();
+        }
+        else SetTool(Tool.Lasso);
+    }
+
     private void OnToolMove(object sender, RoutedEventArgs e) => SetTool(Tool.Move);
     private void OnToolText(object sender, RoutedEventArgs e) => SetTool(Tool.Text);
     private void OnToolTape(object sender, RoutedEventArgs e) => SetTool(Tool.Tape);
@@ -99,92 +128,40 @@ public partial class MainWindow
     {
         if (_tool == Tool.Eraser)
         {
-            ToolEraser.IsChecked = true;   // ToggleButton 已自动取消勾选，恢复
-            EraserPopup.PlacementTarget = ToolEraser;
-            EraserPopup.IsOpen = true;
+            ToolEraser.IsChecked = true;
+            ShowEraserPanel();
         }
         else SetTool(Tool.Eraser);
     }
 
-    private void OnEraserMode(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string mode })
-            _eraserByStroke = mode == "stroke";
-        EraserPopup.IsOpen = false;
-        SetTool(Tool.Eraser);
-    }
-
-    // ---------------- 颜色 / 粗细 / 图形面板 ----------------
-
-    private void BuildColorPanel()
-    {
-        foreach (string hex in Palette)
-        {
-            var color = ParseColor(hex);
-            var btn = new Button
-            {
-                Width = 40, Height = 40, Margin = new Thickness(2),
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Cursor = Cursors.Hand, Tag = hex,
-                Content = new Ellipse
-                {
-                    Width = 30, Height = 30,
-                    Fill = new SolidColorBrush(color),
-                    Stroke = new SolidColorBrush(Color.FromRgb(0xC9, 0xD4, 0xE6)),
-                    StrokeThickness = 1,
-                },
-            };
-            btn.Click += (_, _) =>
-            {
-                _color = color;
-                ApplyPen();
-                ColorPopup.IsOpen = false;
-            };
-            ColorPanel.Children.Add(btn);
-        }
-    }
-
-    private void BuildThicknessPanel()
-    {
-        foreach (double step in ThicknessSteps)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock
-            {
-                Text = step.ToString("0"), Width = 28, FontSize = 13,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            row.Children.Add(new Border
-            {
-                Width = 90, Height = step, Background = Brushes.Black,
-                CornerRadius = new CornerRadius(step / 2),
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            var btn = new Button
-            {
-                Content = row, Padding = new Thickness(10, 6, 10, 6),
-                Margin = new Thickness(0, 0, 0, 4), Cursor = Cursors.Hand,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            };
-            double captured = step;
-            btn.Click += (_, _) =>
-            {
-                _thickness = captured;
-                ApplyPen();
-                ThicknessPopup.IsOpen = false;
-            };
-            ThicknessPanel.Children.Add(btn);
-        }
-    }
+    // ---------------- 图形 / 插入面板 ----------------
 
     private void BuildShapePanel()
     {
         foreach (var (kind, label) in Shapes.All)
         {
+            var preview = new ShapeView(new ElementData
+            {
+                Kind = "shape", ShapeKind = kind,
+                W = 64, H = kind is "line" or "arrow" ? 28 : 48,
+                Color = "#1C2436", StrokeWidth = 2,
+            })
+            { IsHitTestVisible = false };
+            var stack = new StackPanel();
+            stack.Children.Add(preview);
+            stack.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 11.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
             var btn = new Button
             {
-                Content = label, Width = 82, Height = 38, Margin = new Thickness(3),
-                FontSize = 13, Cursor = Cursors.Hand,
+                Content = stack, Width = 82, Height = 86, Margin = new Thickness(3),
+                Cursor = Cursors.Hand, Background = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xDF, 0xE6, 0xF0)),
+                BorderThickness = new Thickness(1),
+                ToolTip = label,
             };
             string captured = kind;
             btn.Click += (_, _) =>
@@ -221,7 +198,9 @@ public partial class MainWindow
 
     private void OnInsertMenu(object sender, RoutedEventArgs e)
     {
+        if (_continuous) SetContinuous(false);   // 插入的元素只在单页模式可见/可编辑
         InsertPopup.PlacementTarget = BtnInsert;
+        InsertPopup.HorizontalOffset = _settings.ShapePanelSide == "左边" ? -300 : 0;
         InsertPopup.IsOpen = true;
     }
 
@@ -243,7 +222,7 @@ public partial class MainWindow
             Expr = dlg.ExprText,
             XMin = dlg.XMin, XMax = dlg.XMax, YMin = dlg.YMin, YMax = dlg.YMax,
             ShowRoots = dlg.ShowRoots,
-            Color = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}",
+            Color = Hex(_penColor),
         });
         RebuildElements();
         SetTool(Tool.Move);
@@ -280,7 +259,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             Show();
-            MessageBox.Show($"截图失败：{ex.Message}", "知墨数学",
+            MessageBox.Show($"截图失败：{ex.Message}", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -288,7 +267,7 @@ public partial class MainWindow
         if (selection.Where == Screenshot.Choice.Clipboard)
         {
             try { Clipboard.SetImage(selection.Image); }
-            catch { MessageBox.Show("复制到剪贴板失败。", "知墨数学"); }
+            catch { MessageBox.Show("复制到剪贴板失败。", "知墨笔记"); }
             return;
         }
         var encoder = new PngBitmapEncoder();
@@ -339,7 +318,7 @@ public partial class MainWindow
         var selected = Ink.GetSelectedStrokes();
         if (selected.Count == 0)
         {
-            MessageBox.Show("先用套索圈选笔迹，再点旋转。", "知墨数学",
+            MessageBox.Show("先用套索圈选笔迹，再点旋转。", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -352,20 +331,7 @@ public partial class MainWindow
         ScheduleSave();
     }
 
-    private void OnColorMenu(object sender, RoutedEventArgs e)
-    {
-        ColorPopup.PlacementTarget = BtnColor;
-        ColorPopup.IsOpen = true;
-    }
-
-    private void OnThicknessMenu(object sender, RoutedEventArgs e)
-    {
-        ThicknessPopup.PlacementTarget = BtnThickness;
-        ThicknessPopup.IsOpen = true;
-    }
-
-
-
+    /// <summary>插入图形元素（可选中改色/填充/粗细/复制/旋转/删除）。</summary>
     private void InsertShape(string kind)
     {
         if (_note == null) return;
@@ -373,23 +339,23 @@ public partial class MainWindow
         var page = CurrentPage;
         double w = Math.Min(440, page.Width * 0.45);
         double h = Math.Min(330, page.Height * 0.45);
-        if (kind == "point") { w = h = 60; }
-        if (kind is "line" or "arrow") h = 60;
+        if (kind == "point") { w = h = 80; }
+        if (kind is "line" or "arrow") h = 80;
         if (kind is "axes" or "grid") { w = Math.Min(560, page.Width * 0.55); h = Math.Min(420, page.Height * 0.6); }
-        double x = (page.Width - w) / 2, y = (page.Height - h) / 2;
-
-        var pen = new DrawingAttributes
+        var el = new ElementData
         {
-            Color = _color,
-            Width = Math.Max(2, _thickness),
-            Height = Math.Max(2, _thickness),
-            IgnorePressure = true,
-            FitToCurve = false,
+            Kind = "shape",
+            ShapeKind = kind,
+            X = (page.Width - w) / 2,
+            Y = (page.Height - h) / 2,
+            W = w, H = h,
+            Color = Hex(_penColor),
+            StrokeWidth = Math.Max(2, _penThickness),
         };
-        var strokes = Shapes.Build(kind, x, y, w, h, pen);
-        foreach (var s in strokes) Ink.Strokes.Add(s);
-        SetTool(Tool.Lasso);
-        Ink.Select(strokes);          // 插入后直接选中，可拖动/缩放
+        CurrentPage.Elements.Add(el);
+        RebuildElements();
+        SetTool(Tool.Move);
+        SelectElement(el);
         ScheduleSave();
     }
 
@@ -418,18 +384,22 @@ public partial class MainWindow
     {
         if (_note == null) return;
         var snap = CaptureSnapshot();
-        if (_undo.Count > 0)
-        {
-            var top = _undo[^1];
-            if (top.Isf == snap.Isf &&
-                JsonSerializer.Serialize(top.Elements) == JsonSerializer.Serialize(snap.Elements))
-                return;               // 与栈顶相同（误点）不入栈
-        }
+        if (_undo.Count > 0 && SnapshotSignature(_undo[^1]) == SnapshotSignature(snap))
+            return;                   // 与栈顶相同（误点）不入栈
         _undo.Add(snap);
         if (_undo.Count > 50) _undo.RemoveAt(0);
         _redo.Clear();
         UpdateUndoButtons();
     }
+
+    // 廉价签名：不序列化图片 base64（每落一笔都序列化几 MB 会卡书写）
+    private static string SnapshotSignature(PageSnapshot s) =>
+        s.Isf.Length + ":" + s.Isf.GetHashCode() + "|" + string.Join(";",
+            s.Elements.Select(el =>
+                $"{el.Id}:{el.Kind}:{el.X:0.#}:{el.Y:0.#}:{el.W:0.#}:{el.H:0.#}:" +
+                $"{el.Rotation:0.#}:{el.Text}:{el.Color}:{el.FillColor}:" +
+                $"{el.FontSize:0.#}:{el.StrokeWidth:0.#}:{el.TapeHidden}:{el.Expr}:" +
+                $"{el.ImageBase64.Length}"));
 
     private void RestoreSnapshot(PageSnapshot snap)
     {
@@ -441,7 +411,7 @@ public partial class MainWindow
 
     private void DoUndo()
     {
-        if (_note == null || _undo.Count == 0) return;
+        if (_note == null || _continuous || _undo.Count == 0) return;
         _redo.Add(CaptureSnapshot());
         var snap = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
@@ -451,7 +421,7 @@ public partial class MainWindow
 
     private void DoRedo()
     {
-        if (_note == null || _redo.Count == 0) return;
+        if (_note == null || _continuous || _redo.Count == 0) return;
         _undo.Add(CaptureSnapshot());
         var snap = _redo[^1];
         _redo.RemoveAt(_redo.Count - 1);
@@ -468,8 +438,8 @@ public partial class MainWindow
 
     private void UpdateUndoButtons()
     {
-        BtnUndo.IsEnabled = _undo.Count > 0;
-        BtnRedo.IsEnabled = _redo.Count > 0;
+        BtnUndo.IsEnabled = !_continuous && _undo.Count > 0;
+        BtnRedo.IsEnabled = !_continuous && _redo.Count > 0;
     }
 
     private void OnUndo(object sender, RoutedEventArgs e) => DoUndo();
@@ -517,6 +487,16 @@ public partial class MainWindow
         {
             if (e.StylusDevice == null) OnInkUp();
         };
+        Ink.SelectionChanged += (_, _) => UpdateSelectionBar();
+        Ink.PreviewTouchDown += (_, e) =>
+        {
+            // 关闭「用手指绘图」时手指不落墨（触控笔不受影响）
+            if (!_settings.FingerDraw && _tool is Tool.Ball or Tool.Fountain or Tool.Marker)
+                e.Handled = true;
+        };
+        LassoRectCanvas.MouseLeftButtonDown += OnRectLassoDown;
+        LassoRectCanvas.MouseMove += OnRectLassoMove;
+        LassoRectCanvas.MouseLeftButtonUp += OnRectLassoUp;
         ElementCanvas.MouseLeftButtonDown += OnElementCanvasClick;
         ElementCanvas.MouseMove += OnElementCanvasMove;
         ElementCanvas.MouseLeftButtonUp += OnElementCanvasUp;
@@ -530,18 +510,23 @@ public partial class MainWindow
 
     private bool IsPenTool => _tool is Tool.Ball or Tool.Fountain;
 
+    private Point _inkDownPoint;
+    private DateTime _inkDownTime;
+
     private void OnInkDown(Point pos)
     {
         if (_note == null) return;
-        if (_tool is Tool.Ball or Tool.Fountain or Tool.Marker
-                  or Tool.Eraser or Tool.Lasso)
+        _inkDownPoint = pos;
+        _inkDownTime = DateTime.Now;
+        // 套索只是选中、不改内容，不入撤销栈（否则撤销先空转一次）
+        if (_tool is Tool.Ball or Tool.Fountain or Tool.Marker or Tool.Eraser)
             PushUndo();
         // 上一笔停顿修正后若 collected 未触发，清掉抑制标记，避免误伤下一笔
         _suppressNextStroke = false;
         _holdReplacement = null;
         _holdFired = false;
         _holdAttempted = false;
-        _strokeActive = IsPenTool;
+        _strokeActive = IsPenTool || _tool == Tool.Marker;
         _strokePoints.Clear();
         _strokePoints.Add(pos);
         _anchor = pos;
@@ -578,7 +563,58 @@ public partial class MainWindow
     private void OnInkUp()
     {
         _strokeActive = false;
+        if (_note != null && _tool is Tool.Ball or Tool.Fountain or Tool.Marker)
+            TryTapTape();
+        if (_tool == Tool.Lasso && _note != null)
+        {
+            // Preview 抬笔事件在 InkCanvas 完成套索选中之前触发，
+            // 必须延后一帧再读 GetSelectedStrokes，否则元素永远选不中
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_note == null || _tool != Tool.Lasso) return;
+                var selected = Ink.GetSelectedStrokes();
+                if (selected.Count > 0)
+                {
+                    var bounds = selected.GetBounds();
+                    _selectedElements.Clear();
+                    foreach (var el in CurrentPage.Elements)
+                    {
+                        if (bounds.IntersectsWith(new Rect(el.X, el.Y, el.W, el.H)))
+                            _selectedElements.Add(el);
+                    }
+                    RefreshSelectionOutlines();
+                }
+                UpdateSelectionBar();
+            }));
+        }
         if (_tool is Tool.Eraser or Tool.Lasso) ScheduleSave();
+    }
+
+    /// <summary>
+    /// 笔/荧光笔工具下轻点胶带 = 揭开/盖上（授课遮答案时不用切工具）。
+    /// InkCanvas 在元素层之上，胶带自己的点击事件在笔工具下收不到，
+    /// 所以在这里按「短时小位移点按」识别，并把这次点按的墨点去掉。
+    /// </summary>
+    private void TryTapTape()
+    {
+        if ((DateTime.Now - _inkDownTime).TotalMilliseconds > 450) return;
+        if (_strokePoints.Any(p => Distance(p, _inkDownPoint) > 8)) return;
+        var tape = CurrentPage.Elements.LastOrDefault(el => el.Kind == "tape" &&
+            _inkDownPoint.X >= el.X && _inkDownPoint.X <= el.X + el.W &&
+            _inkDownPoint.Y >= el.Y && _inkDownPoint.Y <= el.Y + el.H);
+        if (tape == null) return;
+        tape.TapeHidden = !tape.TapeHidden;
+        _suppressNextStroke = true;   // 点按的墨点不要留下
+        if (Ink.Strokes.Count > 0)
+        {
+            var last = Ink.Strokes[^1];
+            var b = last.GetBounds();
+            if (b.Width < 10 && b.Height < 10 &&
+                Rect.Inflate(b, 8, 8).Contains(_inkDownPoint))
+                Ink.Strokes.Remove(last);
+        }
+        RebuildElements();
+        ScheduleSave();
     }
 
     private void OnStrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
@@ -596,7 +632,7 @@ public partial class MainWindow
 
     private void OnHoldTick(object? sender, EventArgs e)
     {
-        if (!_strokeActive || !_correction || !IsPenTool) return;
+        if (!_strokeActive || !_settings.Correction || !IsPenTool) return;
         if (_holdFired || _holdAttempted) return;
         if (_strokePoints.Count < 8) return;
         if ((DateTime.Now - _anchorTime).TotalMilliseconds < 500) return;
@@ -604,9 +640,9 @@ public partial class MainWindow
         _holdAttempted = true;
         var pen = new DrawingAttributes
         {
-            Color = _color,
-            Width = Math.Max(2, _thickness),
-            Height = Math.Max(2, _thickness),
+            Color = _penColor,
+            Width = Math.Max(2, _penThickness),
+            Height = Math.Max(2, _penThickness),
             IgnorePressure = true,
         };
         var replacement = Recognizer.Recognize(_strokePoints, pen);
@@ -635,12 +671,17 @@ public partial class MainWindow
             var control = CreateElementControl(el);
             if (control != null) ElementCanvas.Children.Add(control);
         }
+        RefreshSelectionOutlines();
     }
 
     private FrameworkElement? CreateElementControl(ElementData el)
     {
         FrameworkElement control;
-        if (el.Kind == "graph")
+        if (el.Kind == "shape")
+        {
+            control = new ShapeView(el);
+        }
+        else if (el.Kind == "graph")
         {
             control = new GraphView(el) { Width = el.W, Height = el.H };
         }
@@ -779,10 +820,10 @@ public partial class MainWindow
     {
         control.MouseLeftButtonDown += (_, e) =>
         {
-            if (el.Kind == "tape" && _tool is Tool.Move or Tool.Tape or Tool.Ball
-                    or Tool.Fountain or Tool.Marker)
+            if (el.Kind == "tape" && _tool is Tool.Move or Tool.Tape)
             {
-                // 胶带点击显隐（授课遮答案）；拖动仍走移动工具逻辑
+                // 胶带点击显隐（授课遮答案）；笔工具下的轻点走 TryTapTape。
+                // 拖动仍走移动工具逻辑
                 if (_tool != Tool.Move)
                 {
                     el.TapeHidden = !el.TapeHidden;
@@ -792,8 +833,9 @@ public partial class MainWindow
                     return;
                 }
             }
-            if (_tool is not (Tool.Move or Tool.Text)) return;
+            if (_tool is not (Tool.Move or Tool.Text or Tool.Lasso)) return;
             if (control is TextBox { IsReadOnly: false }) return;   // 编辑中不拖动
+            if (!_selectedElements.Contains(el)) SelectElement(el);
             var pos = e.GetPosition(ElementCanvas);
             _dragElement = control;
             _dragData = el;
@@ -831,6 +873,7 @@ public partial class MainWindow
                 Canvas.SetLeft(control, _dragData.X);
                 Canvas.SetTop(control, _dragData.Y);
             }
+            RefreshSelectionOutlines();   // 描边跟随拖动/缩放，不要停在原地
             e.Handled = true;
         };
         control.MouseLeftButtonUp += (_, e) =>
@@ -840,6 +883,7 @@ public partial class MainWindow
             bool wasDrag = _dragMoved;
             _dragElement = null;
             _dragData = null;
+            RefreshSelectionOutlines();
             if (wasDrag) ScheduleSave();
             e.Handled = true;
         };
@@ -870,7 +914,7 @@ public partial class MainWindow
             _tapeStart = e.GetPosition(ElementCanvas);
             _tapePreview = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(160, _color.R, _color.G, _color.B)),
+                Background = new SolidColorBrush(Color.FromArgb(160, _penColor.R, _penColor.G, _penColor.B)),
                 CornerRadius = new CornerRadius(6),
                 Width = 0, Height = 0,
             };
@@ -890,7 +934,7 @@ public partial class MainWindow
             Kind = "text",
             X = pos.X, Y = pos.Y, W = 340, H = 90,
             FontSize = 28,
-            Color = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}",
+            Color = Hex(_penColor),
         };
         CurrentPage.Elements.Add(el);
         RebuildElements();
@@ -964,7 +1008,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"插入图片失败：{ex.Message}", "知墨数学",
+            MessageBox.Show($"插入图片失败：{ex.Message}", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -1002,9 +1046,68 @@ public partial class MainWindow
             Kind = "tape",
             X = x, Y = y, W = w, H = h,
             TapeHidden = true,
-            Color = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}",
+            Color = Hex(_penColor),
         });
         RebuildElements();
+        ScheduleSave();
+    }
+
+    // ---------------- 矩形套索 ----------------
+
+    private Point? _rectLassoStart;
+    private Border? _rectLassoPreview;
+
+    private void OnRectLassoDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_note == null || _tool != Tool.Lasso) return;
+        _rectLassoStart = e.GetPosition(LassoRectCanvas);
+        _rectLassoPreview = new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x24, 0x64, 0xE9)),
+            BorderThickness = new Thickness(2),
+            Background = new SolidColorBrush(Color.FromArgb(36, 0x24, 0x64, 0xE9)),
+            Width = 0, Height = 0, IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(_rectLassoPreview, _rectLassoStart.Value.X);
+        Canvas.SetTop(_rectLassoPreview, _rectLassoStart.Value.Y);
+        LassoRectCanvas.Children.Add(_rectLassoPreview);
+        LassoRectCanvas.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnRectLassoMove(object sender, MouseEventArgs e)
+    {
+        if (_rectLassoStart == null || _rectLassoPreview == null) return;
+        var pos = e.GetPosition(LassoRectCanvas);
+        Canvas.SetLeft(_rectLassoPreview, Math.Min(_rectLassoStart.Value.X, pos.X));
+        Canvas.SetTop(_rectLassoPreview, Math.Min(_rectLassoStart.Value.Y, pos.Y));
+        _rectLassoPreview.Width = Math.Abs(pos.X - _rectLassoStart.Value.X);
+        _rectLassoPreview.Height = Math.Abs(pos.Y - _rectLassoStart.Value.Y);
+    }
+
+    private void OnRectLassoUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_rectLassoStart == null || _rectLassoPreview == null || _note == null) return;
+        LassoRectCanvas.ReleaseMouseCapture();
+        var rect = new Rect(Canvas.GetLeft(_rectLassoPreview), Canvas.GetTop(_rectLassoPreview),
+                            _rectLassoPreview.Width, _rectLassoPreview.Height);
+        LassoRectCanvas.Children.Remove(_rectLassoPreview);
+        _rectLassoPreview = null;
+        _rectLassoStart = null;
+        if (rect.Width < 8 || rect.Height < 8) return;
+        var hitStrokes = new StrokeCollection(
+            Ink.Strokes.Where(st => rect.IntersectsWith(st.GetBounds())));
+        _selectedElements.Clear();
+        foreach (var el in CurrentPage.Elements)
+        {
+            var elRect = new Rect(el.X, el.Y, el.W, el.H);
+            if (rect.IntersectsWith(elRect)) _selectedElements.Add(el);
+        }
+        RebuildElements();
+        // 矩形模式下 Ink 非 Select 模式，用临时切换选中笔迹供浮动条操作
+        Ink.EditingMode = InkCanvasEditingMode.Select;
+        Ink.Select(hitStrokes);
+        UpdateSelectionBar();
         ScheduleSave();
     }
 
