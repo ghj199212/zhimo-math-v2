@@ -41,10 +41,6 @@ public partial class MainWindow : Window
     private NoteData? _note;
     private int _pageIndex;
     private Tool _tool = Tool.Ball;
-    private Color _color = Color.FromRgb(0x1C, 0x24, 0x36);
-    private double _thickness = 3;
-    private bool _eraserByStroke = true;
-    private bool _correction = true;
     private double _zoom = 1;
     private bool _teaching;
     private WindowState _prevState = WindowState.Maximized;
@@ -66,11 +62,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         PageList.ItemsSource = _thumbs;
-        BuildColorPanel();
-        BuildThicknessPanel();
+        InitSettings();
         BuildShapePanel();
         BuildInsertPanel();
         HookInkEvents();
+        HookLongPress();
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
         _thumbTimer.Tick += (_, _) => { _thumbTimer.Stop(); UpdateThumb(_pageIndex); };
         _holdTimer.Tick += OnHoldTick;
@@ -79,7 +75,7 @@ public partial class MainWindow : Window
         PreviewKeyUp += OnWindowKeyUp;
         Closing += (_, _) => SaveNow();
         RefreshLibrary();
-        SetTool(Tool.Ball);
+        SetTool(_settings.PenKind == "fountain" ? Tool.Fountain : Tool.Ball);
     }
 
     // ---------------- 笔记库 ----------------
@@ -112,6 +108,8 @@ public partial class MainWindow : Window
         FolderPanel.Children.Clear();
         var folders = all.Where(m => !m.Trashed)
             .Select(m => m.Folder)
+            .Concat(_settings.Folders)
+            .Where(f => !string.IsNullOrWhiteSpace(f))
             .Distinct()
             .OrderBy(f => f)
             .ToList();
@@ -120,7 +118,10 @@ public partial class MainWindow : Window
         {
             var btn = new System.Windows.Controls.Primitives.ToggleButton
             {
-                Content = folder,
+                Content = new TextBlock
+                {
+                    Text = folder, TextTrimming = TextTrimming.CharacterEllipsis,
+                },
                 Style = (Style)FindResource("FilterBtn"),
                 IsChecked = _libraryFilter == "folder:" + folder,
                 Tag = folder,
@@ -146,10 +147,26 @@ public partial class MainWindow : Window
     private void OnNewFolder(object sender, RoutedEventArgs e)
     {
         string? name = PromptDialog.Show(this, "新建文件夹", "");
-        if (name == null) return;
-        // 建一个空笔记占位会污染库；改为直接切到该文件夹视图，
-        // 新建笔记时自动归入当前文件夹
+        if (string.IsNullOrWhiteSpace(name)) return;
+        name = name.Trim();
+        if (!_settings.Folders.Contains(name))
+        {
+            _settings.Folders.Add(name);
+            _settings.Save();          // 空文件夹也持久化，立即显示
+        }
         SetLibraryFilter("folder:" + name);
+    }
+
+    /// <summary>笔记库操作保存失败只提示，不让全局异常处理把应用关掉。</summary>
+    private bool TrySaveNote(NoteData note)
+    {
+        try { Store.Save(note); return true; }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"保存失败：{ex.Message}", "知墨笔记",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
     }
 
     private void OnToggleFavorite(object sender, RoutedEventArgs e)
@@ -158,7 +175,7 @@ public partial class MainWindow : Window
         var note = Store.Load(meta.Id);
         if (note == null) return;
         note.Favorite = !note.Favorite;
-        Store.Save(note);
+        TrySaveNote(note);
         RefreshLibrary();
     }
 
@@ -170,7 +187,12 @@ public partial class MainWindow : Window
         var note = Store.Load(meta.Id);
         if (note == null) return;
         note.Folder = name;
-        Store.Save(note);
+        if (!_settings.Folders.Contains(name))
+        {
+            _settings.Folders.Add(name);
+            _settings.Save();
+        }
+        TrySaveNote(note);
         RefreshLibrary();
     }
 
@@ -183,7 +205,7 @@ public partial class MainWindow : Window
             Title = $"未命名笔记 {DateTime.Now:MM-dd HH:mm}",
             Folder = _libraryFilter.StartsWith("folder:") ? _libraryFilter[7..] : "我的讲义",
         };
-        Store.Save(note);
+        if (!TrySaveNote(note)) { RefreshLibrary(); return; }
         OpenNote(note);
     }
 
@@ -202,7 +224,7 @@ public partial class MainWindow : Window
         var note = Store.Load(meta.Id);
         if (note == null)
         {
-            MessageBox.Show("这篇笔记读取失败，文件可能已损坏。", "知墨数学",
+            MessageBox.Show("这篇笔记读取失败，文件可能已损坏。", "知墨笔记",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             RefreshLibrary();
             return;
@@ -219,7 +241,7 @@ public partial class MainWindow : Window
         var note = Store.Load(meta.Id);
         if (note == null) return;
         note.Title = name;
-        Store.Save(note);
+        TrySaveNote(note);
         RefreshLibrary();
     }
 
@@ -232,19 +254,19 @@ public partial class MainWindow : Window
         {
             var result = MessageBox.Show(
                 $"在回收站中删除「{meta.Title}」将彻底删除且不能恢复，确定吗？\n（点「否」则恢复到笔记库）",
-                "知墨数学", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                "知墨笔记", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (result == MessageBoxResult.Yes) Store.Delete(meta.Id);
             else if (result == MessageBoxResult.No)
             {
                 note.Trashed = false;
-                Store.Save(note);
+                TrySaveNote(note);
             }
             else return;
         }
         else
         {
             note.Trashed = true;
-            Store.Save(note);
+            TrySaveNote(note);
         }
         RefreshLibrary();
     }
@@ -254,10 +276,11 @@ public partial class MainWindow : Window
     private void OpenNote(NoteData note)
     {
         _continuous = false;
-        ChkContinuous.IsChecked = false;
         ContScroll.Visibility = Visibility.Collapsed;
         PageScroll.Visibility = Visibility.Visible;
         _note = note;
+        _selectedElements.Clear();
+        SelectionBar.Visibility = Visibility.Collapsed;
         _suppressTitle = true;
         TitleBox.Text = note.Title;
         _suppressTitle = false;
@@ -266,7 +289,11 @@ public partial class MainWindow : Window
         EditorView.Visibility = Visibility.Visible;
         RebuildThumbs();
         LoadPage(Math.Clamp(note.CurrentPage, 0, note.Pages.Count - 1), syncPrevious: false);
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitPage));
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            FitPage();
+            if (_settings.PdfLayout == "连续显示") SetContinuous(true);
+        }));
     }
 
     private void OnBackToLibrary(object sender, RoutedEventArgs e)
@@ -318,20 +345,15 @@ public partial class MainWindow : Window
         SidebarColumn.Width = new GridLength(156);
         TeachLabel.Text = "开始授课";
         BtnTeach.Background = new SolidColorBrush(Color.FromRgb(0x19, 0xA4, 0x69));
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitPage));
     }
 
     private void OnSettings(object sender, RoutedEventArgs e)
     {
-        DataDirText.Text = "数据位置：" + Store.DataDir;
+        BuildSettingsPanel();
         SettingsPopup.PlacementTarget = BtnSettings;
         SettingsPopup.IsOpen = true;
     }
-
-    private void OnCorrectionToggle(object sender, RoutedEventArgs e) =>
-        _correction = ChkCorrection.IsChecked == true;
-
-    private void OnContinuousToggle(object sender, RoutedEventArgs e) =>
-        SetContinuous(ChkContinuous.IsChecked == true);
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e)
     {
@@ -372,7 +394,7 @@ public partial class MainWindow : Window
             case Key.Z when ctrl && shift: DoRedo(); e.Handled = true; break;
             case Key.Y when ctrl: DoRedo(); e.Handled = true; break;
             case Key.S when ctrl: SaveNow(); e.Handled = true; break;
-            case Key.Delete: DeleteSelectedStrokes(); e.Handled = true; break;
+            case Key.Delete: OnSelectionDelete(sender, e); e.Handled = true; break;
             case Key.PageDown:
                 if (_pageIndex < _note.Pages.Count - 1) LoadPage(_pageIndex + 1);
                 e.Handled = true;
@@ -381,8 +403,8 @@ public partial class MainWindow : Window
                 if (_pageIndex > 0) LoadPage(_pageIndex - 1);
                 e.Handled = true;
                 break;
-            case Key.B: SetTool(Tool.Ball); e.Handled = true; break;
-            case Key.F: SetTool(Tool.Fountain); e.Handled = true; break;
+            case Key.B: SetTool(Tool.Ball); PersistToolSettings(); e.Handled = true; break;
+            case Key.F: SetTool(Tool.Fountain); PersistToolSettings(); e.Handled = true; break;
             case Key.H: SetTool(Tool.Marker); e.Handled = true; break;
             case Key.E: SetTool(Tool.Eraser); e.Handled = true; break;
             case Key.L: SetTool(Tool.Lasso); e.Handled = true; break;
