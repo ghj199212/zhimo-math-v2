@@ -106,14 +106,13 @@
                                         </Border>
                                         <StackPanel Margin="14,10,14,12">
                                             <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding FavoriteMark}"
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding FavoriteMark, Mode=OneWay}"
                                                            FontSize="15" Foreground="#F49A23"/>
                                                 <TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold"
                                                            Foreground="#1C2436" TextTrimming="CharacterEllipsis"/>
                                             </DockPanel>
-                                            <TextBlock FontSize="11.5" Foreground="#8A94A6" Margin="0,4,0,10">
-                                                <Run Text="{Binding Folder}"/><Run Text=" · "/><Run Text="{Binding PagesText}"/><Run Text=" · "/><Run Text="{Binding UpdatedText}"/>
-                                            </TextBlock>
+                                            <TextBlock FontSize="11.5" Foreground="#8A94A6" Margin="0,4,0,10"
+                                                       Text="{Binding MetaText, Mode=OneWay}"/>
                                             <WrapPanel>
                                                 <Button Content="打开" Tag="{Binding}" Click="OnOpenNote" Style="{StaticResource CardBtn}"/>
                                                 <Button Content="收藏" Tag="{Binding}" Click="OnToggleFavorite" Style="{StaticResource CardBtn}"/>
