@@ -79,6 +79,7 @@ public sealed class NoteMeta
     public string UpdatedText =>
         DateTimeOffset.FromUnixTimeMilliseconds(Updated).LocalDateTime.ToString("yyyy-MM-dd HH:mm");
     public string PagesText => $"{Pages} 页";
+    public string MetaText => $"{Folder} · {Pages} 页 · {UpdatedText}";
 }
 
 /// <summary>本地存储：%LocalAppData%\ZhimoMath\notes\{id}.json</summary>
