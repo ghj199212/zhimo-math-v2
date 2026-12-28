@@ -53,8 +53,8 @@ public partial class App : Application
         try
         {
             MessageBox.Show(
-                "知墨数学启动时出错了，把下面这段截图发给开发者就能定位：\n\n" + detail,
-                "知墨数学", MessageBoxButton.OK, MessageBoxImage.Error);
+                "知墨笔记启动时出错了，把下面这段截图发给开发者就能定位：\n\n" + detail,
+                "知墨笔记", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         catch { /* 弹窗失败时至少日志已留 */ }
     }
