@@ -29,7 +29,8 @@ public partial class MainWindow
         ToolEraser.IsChecked = tool == Tool.Eraser;
         ToolLasso.IsChecked = tool == Tool.Lasso;
         ToolMove.IsChecked = tool == Tool.Move;
-        ToolText.IsChecked = tool == Tool.Text;
+        ToolTape.IsChecked = tool == Tool.Tape;
+        ToolLaser.IsChecked = tool == Tool.Laser;
 
         bool inkOnTop = tool is Tool.Ball or Tool.Fountain or Tool.Marker
                               or Tool.Eraser or Tool.Lasso;
@@ -46,6 +47,7 @@ public partial class MainWindow
         if (tool == Tool.Eraser)
             Ink.EraserShape = new EllipseStylusShape(30, 30);
         ApplyPen();
+        if (_continuous) ApplyToolToContinuous();
     }
 
     private DrawingAttributes CurrentPenAttrs()
@@ -81,7 +83,7 @@ public partial class MainWindow
     {
         Ink.DefaultDrawingAttributes = CurrentPenAttrs();
         ColorDot.Fill = new SolidColorBrush(_color);
-        BtnThickness.Content = $"粗细 {_thickness:0}";
+        ThicknessLabel.Text = $"粗细 {_thickness:0}";
     }
 
     private void OnToolBall(object sender, RoutedEventArgs e) => SetTool(Tool.Ball);
@@ -90,6 +92,8 @@ public partial class MainWindow
     private void OnToolLasso(object sender, RoutedEventArgs e) => SetTool(Tool.Lasso);
     private void OnToolMove(object sender, RoutedEventArgs e) => SetTool(Tool.Move);
     private void OnToolText(object sender, RoutedEventArgs e) => SetTool(Tool.Text);
+    private void OnToolTape(object sender, RoutedEventArgs e) => SetTool(Tool.Tape);
+    private void OnToolLaser(object sender, RoutedEventArgs e) => SetTool(Tool.Laser);
 
     private void OnToolEraser(object sender, RoutedEventArgs e)
     {
@@ -185,11 +189,167 @@ public partial class MainWindow
             string captured = kind;
             btn.Click += (_, _) =>
             {
-                ShapePopup.IsOpen = false;
+                InsertPopup.IsOpen = false;
                 InsertShape(captured);
             };
             ShapePanel.Children.Add(btn);
         }
+    }
+
+    private void BuildInsertPanel()
+    {
+        foreach (var (label, action) in new (string, Action)[]
+        {
+            ("函数图像", InsertGraph),
+            ("文本框", () => SetTool(Tool.Text)),
+            ("图片", () => OnInsertImage(this, new RoutedEventArgs())),
+            ("截图", InsertScreenshot),
+        })
+        {
+            var btn = new Button
+            {
+                Content = label, Width = 68, Height = 44, Margin = new Thickness(3),
+                FontSize = 13, Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF8)),
+                BorderThickness = new Thickness(0),
+            };
+            var captured = action;
+            btn.Click += (_, _) => { InsertPopup.IsOpen = false; captured(); };
+            InsertPanel.Children.Add(btn);
+        }
+    }
+
+    private void OnInsertMenu(object sender, RoutedEventArgs e)
+    {
+        InsertPopup.PlacementTarget = BtnInsert;
+        InsertPopup.IsOpen = true;
+    }
+
+    /// <summary>插入函数图像元素（可双击编辑表达式）。</summary>
+    private void InsertGraph()
+    {
+        if (_note == null) return;
+        if (!GraphDialog.Show(this, null, out var dlg)) return;
+        PushUndo();
+        var page = CurrentPage;
+        double w = Math.Min(620, page.Width * 0.62);
+        double h = Math.Min(460, page.Height * 0.68);
+        CurrentPage.Elements.Add(new ElementData
+        {
+            Kind = "graph",
+            X = (page.Width - w) / 2,
+            Y = (page.Height - h) / 2,
+            W = w, H = h,
+            Expr = dlg.ExprText,
+            XMin = dlg.XMin, XMax = dlg.XMax, YMin = dlg.YMin, YMax = dlg.YMax,
+            ShowRoots = dlg.ShowRoots,
+            Color = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}",
+        });
+        RebuildElements();
+        SetTool(Tool.Move);
+        ScheduleSave();
+    }
+
+    private void EditGraph(ElementData el)
+    {
+        if (!GraphDialog.Show(this, el, out var dlg)) return;
+        PushUndo();
+        el.Expr = dlg.ExprText;
+        el.XMin = dlg.XMin; el.XMax = dlg.XMax;
+        el.YMin = dlg.YMin; el.YMax = dlg.YMax;
+        el.ShowRoots = dlg.ShowRoots;
+        RebuildElements();
+        ScheduleSave();
+    }
+
+    /// <summary>截图插入：隐藏本窗口抓屏，框选后插入本页/新页/剪贴板。</summary>
+    private async void InsertScreenshot()
+    {
+        if (_note == null) return;
+        bool wasTeaching = _teaching;
+        Hide();
+        await System.Threading.Tasks.Task.Delay(350);
+        Screenshot.Selection? selection = null;
+        try
+        {
+            var shot = Screenshot.CaptureScreen(out _, out _);
+            Show();
+            Activate();
+            selection = Screenshot.PickRegion(this, shot);
+        }
+        catch (Exception ex)
+        {
+            Show();
+            MessageBox.Show($"截图失败：{ex.Message}", "知墨数学",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (selection == null) return;
+        if (selection.Where == Screenshot.Choice.Clipboard)
+        {
+            try { Clipboard.SetImage(selection.Image); }
+            catch { MessageBox.Show("复制到剪贴板失败。", "知墨数学"); }
+            return;
+        }
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(selection.Image));
+        string base64;
+        using (var ms = new MemoryStream())
+        {
+            encoder.Save(ms);
+            base64 = Convert.ToBase64String(ms.ToArray());
+        }
+        PushUndo();
+        if (selection.Where == Screenshot.Choice.NewPage)
+        {
+            SyncCurrentPageToData();
+            var cur = CurrentPage;
+            _note.Pages.Insert(_pageIndex + 1, new PageData
+            {
+                Width = cur.Width, Height = cur.Height, Paper = cur.Paper,
+            });
+            RebuildThumbs();
+            LoadPage(_pageIndex + 1, syncPrevious: false);
+        }
+        var page = CurrentPage;
+        double w = Math.Min(page.Width * 0.85, selection.Image.PixelWidth);
+        double h = w * selection.Image.PixelHeight / Math.Max(1, selection.Image.PixelWidth);
+        if (h > page.Height * 0.85)
+        {
+            h = page.Height * 0.85;
+            w = h * selection.Image.PixelWidth / Math.Max(1, selection.Image.PixelHeight);
+        }
+        CurrentPage.Elements.Add(new ElementData
+        {
+            Kind = "image",
+            X = (page.Width - w) / 2,
+            Y = (page.Height - h) / 2,
+            W = w, H = h,
+            ImageBase64 = base64,
+        });
+        RebuildElements();
+        SetTool(Tool.Move);
+        ScheduleSave();
+        _ = wasTeaching;
+    }
+
+    /// <summary>旋转套索选中的笔迹 15°。</summary>
+    private void OnRotateSelected(object sender, RoutedEventArgs e)
+    {
+        var selected = Ink.GetSelectedStrokes();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show("先用套索圈选笔迹，再点旋转。", "知墨数学",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        PushUndo();
+        var bounds = selected.GetBounds();
+        var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        var matrix = new Matrix();
+        matrix.RotateAt(15, center.X, center.Y);
+        foreach (var stroke in selected) stroke.Transform(matrix, false);
+        ScheduleSave();
     }
 
     private void OnColorMenu(object sender, RoutedEventArgs e)
@@ -204,11 +364,7 @@ public partial class MainWindow
         ThicknessPopup.IsOpen = true;
     }
 
-    private void OnShapesMenu(object sender, RoutedEventArgs e)
-    {
-        ShapePopup.PlacementTarget = BtnShapes;
-        ShapePopup.IsOpen = true;
-    }
+
 
     private void InsertShape(string kind)
     {
@@ -362,6 +518,14 @@ public partial class MainWindow
             if (e.StylusDevice == null) OnInkUp();
         };
         ElementCanvas.MouseLeftButtonDown += OnElementCanvasClick;
+        ElementCanvas.MouseMove += OnElementCanvasMove;
+        ElementCanvas.MouseLeftButtonUp += OnElementCanvasUp;
+        PageGrid.PreviewMouseDown += OnLaserDown;
+        PageGrid.PreviewMouseMove += OnLaserMove;
+        PageGrid.PreviewMouseUp += (_, _) => OnLaserUp();
+        PageGrid.PreviewStylusDown += (_, e) => OnLaserDown(e.GetPosition(PageGrid));
+        PageGrid.PreviewStylusMove += (_, e) => OnLaserMove(e.GetPosition(PageGrid));
+        PageGrid.PreviewStylusUp += (_, _) => OnLaserUp();
     }
 
     private bool IsPenTool => _tool is Tool.Ball or Tool.Fountain;
@@ -476,7 +640,15 @@ public partial class MainWindow
     private FrameworkElement? CreateElementControl(ElementData el)
     {
         FrameworkElement control;
-        if (el.Kind == "image")
+        if (el.Kind == "graph")
+        {
+            control = new GraphView(el) { Width = el.W, Height = el.H };
+        }
+        else if (el.Kind == "tape")
+        {
+            control = BuildTapeVisual(el);
+        }
+        else if (el.Kind == "image")
         {
             var bmp = ImageFromBase64(el.ImageBase64);
             if (bmp == null) return null;
@@ -515,6 +687,8 @@ public partial class MainWindow
             box.TextChanged += (_, _) => { el.Text = box.Text; };
             control = box;
         }
+        if (el.Rotation != 0)
+            control.RenderTransform = new RotateTransform(el.Rotation, el.W / 2, el.H / 2);
         control.Tag = el;
         Canvas.SetLeft(control, el.X);
         Canvas.SetTop(control, el.Y);
@@ -541,6 +715,32 @@ public partial class MainWindow
             menu.Items.Add(bigger);
             menu.Items.Add(smaller);
         }
+        if (el.Kind == "graph")
+        {
+            var edit = new MenuItem { Header = "编辑表达式" };
+            edit.Click += (_, _) => EditGraph(el);
+            menu.Items.Add(edit);
+        }
+        if (el.Kind == "tape")
+        {
+            var toggle = new MenuItem { Header = el.TapeHidden ? "揭开胶带" : "盖上胶带" };
+            toggle.Click += (_, _) =>
+            {
+                el.TapeHidden = !el.TapeHidden;
+                RebuildElements();
+                ScheduleSave();
+            };
+            menu.Items.Add(toggle);
+        }
+        var rotate = new MenuItem { Header = "旋转 15°" };
+        rotate.Click += (_, _) =>
+        {
+            PushUndo();
+            el.Rotation = (el.Rotation + 15) % 360;
+            RebuildElements();
+            ScheduleSave();
+        };
+        menu.Items.Add(rotate);
         var delete = new MenuItem { Header = "删除" };
         delete.Click += (_, _) =>
         {
@@ -579,6 +779,19 @@ public partial class MainWindow
     {
         control.MouseLeftButtonDown += (_, e) =>
         {
+            if (el.Kind == "tape" && _tool is Tool.Move or Tool.Tape or Tool.Ball
+                    or Tool.Fountain or Tool.Marker)
+            {
+                // 胶带点击显隐（授课遮答案）；拖动仍走移动工具逻辑
+                if (_tool != Tool.Move)
+                {
+                    el.TapeHidden = !el.TapeHidden;
+                    RebuildElements();
+                    ScheduleSave();
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (_tool is not (Tool.Move or Tool.Text)) return;
             if (control is TextBox { IsReadOnly: false }) return;   // 编辑中不拖动
             var pos = e.GetPosition(ElementCanvas);
@@ -632,6 +845,12 @@ public partial class MainWindow
         };
         control.PreviewMouseDown += (_, e) =>
         {
+            if (e.ClickCount == 2 && el.Kind == "graph")
+            {
+                EditGraph(el);
+                e.Handled = true;
+                return;
+            }
             if (e.ClickCount == 2 && control is TextBox box && _tool is Tool.Move or Tool.Text)
             {
                 box.IsReadOnly = false;
@@ -644,7 +863,25 @@ public partial class MainWindow
 
     private void OnElementCanvasClick(object sender, MouseButtonEventArgs e)
     {
-        if (_note == null || _tool != Tool.Text) return;
+        if (_note == null) return;
+        if (_tool == Tool.Tape)
+        {
+            if (e.OriginalSource != ElementCanvas) return;
+            _tapeStart = e.GetPosition(ElementCanvas);
+            _tapePreview = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(160, _color.R, _color.G, _color.B)),
+                CornerRadius = new CornerRadius(6),
+                Width = 0, Height = 0,
+            };
+            Canvas.SetLeft(_tapePreview, _tapeStart.Value.X);
+            Canvas.SetTop(_tapePreview, _tapeStart.Value.Y);
+            ElementCanvas.Children.Add(_tapePreview);
+            ElementCanvas.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+        if (_tool != Tool.Text) return;
         if (e.OriginalSource != ElementCanvas) return;   // 点在已有元素上不新建
         PushUndo();
         var pos = e.GetPosition(ElementCanvas);
@@ -730,5 +967,112 @@ public partial class MainWindow
             MessageBox.Show($"插入图片失败：{ex.Message}", "知墨数学",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    // ---------------- 遮挡胶带（拖出创建） ----------------
+
+    private Point? _tapeStart;
+    private Border? _tapePreview;
+
+    private void OnElementCanvasMove(object sender, MouseEventArgs e)
+    {
+        if (_tapeStart == null || _tapePreview == null) return;
+        var pos = e.GetPosition(ElementCanvas);
+        double x = Math.Min(_tapeStart.Value.X, pos.X);
+        double y = Math.Min(_tapeStart.Value.Y, pos.Y);
+        Canvas.SetLeft(_tapePreview, x);
+        Canvas.SetTop(_tapePreview, y);
+        _tapePreview.Width = Math.Abs(pos.X - _tapeStart.Value.X);
+        _tapePreview.Height = Math.Abs(pos.Y - _tapeStart.Value.Y);
+    }
+
+    private void OnElementCanvasUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_tapeStart == null || _tapePreview == null) return;
+        ElementCanvas.ReleaseMouseCapture();
+        double x = Canvas.GetLeft(_tapePreview), y = Canvas.GetTop(_tapePreview);
+        double w = _tapePreview.Width, h = _tapePreview.Height;
+        ElementCanvas.Children.Remove(_tapePreview);
+        _tapePreview = null;
+        _tapeStart = null;
+        if (w < 40 || h < 24) return;
+        PushUndo();
+        CurrentPage.Elements.Add(new ElementData
+        {
+            Kind = "tape",
+            X = x, Y = y, W = w, H = h,
+            TapeHidden = true,
+            Color = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}",
+        });
+        RebuildElements();
+        ScheduleSave();
+    }
+
+    // ---------------- 激光笔（临时轨迹，松手渐隐，不保存） ----------------
+
+    private Polyline? _laserLine;
+    private readonly List<Polyline> _laserFading = new();
+    private System.Windows.Threading.DispatcherTimer? _laserTimer;
+
+    private void OnLaserDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.StylusDevice != null) return;   // 触控笔走 Stylus 路径
+        OnLaserDown(e.GetPosition(PageGrid));
+    }
+
+    private void OnLaserMove(object sender, MouseEventArgs e)
+    {
+        if (e.StylusDevice != null) return;
+        if (e.LeftButton == MouseButtonState.Pressed) OnLaserMove(e.GetPosition(PageGrid));
+    }
+
+    private void OnLaserDown(Point pos)
+    {
+        if (_note == null || _tool != Tool.Laser) return;
+        _laserLine = new Polyline
+        {
+            Stroke = new SolidColorBrush(Color.FromRgb(0xED, 0x40, 0x49)),
+            StrokeThickness = 4,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Opacity = 0.95,
+        };
+        _laserLine.Points.Add(pos);
+        LaserCanvas.Children.Add(_laserLine);
+    }
+
+    private void OnLaserMove(Point pos)
+    {
+        if (_tool != Tool.Laser || _laserLine == null) return;
+        _laserLine.Points.Add(pos);
+    }
+
+    private void OnLaserUp()
+    {
+        if (_laserLine == null) return;
+        _laserFading.Add(_laserLine);
+        _laserLine = null;
+        _laserTimer ??= new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(40),
+        };
+        _laserTimer.Tick -= OnLaserFadeTick;
+        _laserTimer.Tick += OnLaserFadeTick;
+        _laserTimer.Start();
+    }
+
+    private void OnLaserFadeTick(object? sender, EventArgs e)
+    {
+        for (int i = _laserFading.Count - 1; i >= 0; i--)
+        {
+            _laserFading[i].Opacity -= 0.09;
+            if (_laserFading[i].Opacity <= 0)
+            {
+                LaserCanvas.Children.Remove(_laserFading[i]);
+                _laserFading.RemoveAt(i);
+            }
+        }
+        if (_laserFading.Count == 0) _laserTimer?.Stop();
     }
 }
