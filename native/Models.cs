@@ -25,6 +25,9 @@ public sealed class ElementData
     public double YMin { get; set; } = -4;
     public double YMax { get; set; } = 4;
     public bool ShowRoots { get; set; } = true;
+    public string ShapeKind { get; set; } = "";          // kind=shape 时的图形种类
+    public string FillColor { get; set; } = "";          // 填充色，空=不填充
+    public double StrokeWidth { get; set; } = 3;         // 图形描边粗细
     public ElementData Clone() => (ElementData)MemberwiseClone();
 }
 
@@ -34,6 +37,8 @@ public sealed class PageData
     public double Width { get; set; } = 1120;
     public double Height { get; set; } = 760;
     public string Paper { get; set; } = "grid";         // plain | ruled | grid | dots
+    public string BgColor { get; set; } = "#FFFFFF";     // 页面背景色
+    public double Spacing { get; set; } = 40;            // 纸纹间距
     public string BackgroundFile { get; set; } = "";    // PDF 页图文件名（相对 assets 目录），空=无背景
     public string StrokesIsf { get; set; } = "";        // StrokeCollection ISF 的 base64
     public List<ElementData> Elements { get; set; } = new();
@@ -44,6 +49,8 @@ public sealed class PageData
         Width = Width,
         Height = Height,
         Paper = Paper,
+        BgColor = BgColor,
+        Spacing = Spacing,
         BackgroundFile = BackgroundFile,
         StrokesIsf = StrokesIsf,
         Elements = Elements.Select(e => e.Clone()).ToList(),
@@ -105,6 +112,7 @@ public static class Store
                 {
                     var note = JsonSerializer.Deserialize<NoteData>(File.ReadAllText(file), JsonOpts);
                     if (note == null) continue;
+                    Sanitize(note);
                     result.Add(new NoteMeta
                     {
                         Id = note.Id,
@@ -130,9 +138,50 @@ public static class Store
         {
             var path = PathOf(id);
             if (!File.Exists(path)) return null;
-            return JsonSerializer.Deserialize<NoteData>(File.ReadAllText(path), JsonOpts);
+            var note = JsonSerializer.Deserialize<NoteData>(File.ReadAllText(path), JsonOpts);
+            return note == null ? null : Sanitize(note);
         }
         catch { return null; }
+    }
+
+    /// <summary>旧版/损坏 JSON 可能带 null 集合或非法尺寸，读入时统一兜底防崩。</summary>
+    private static NoteData Sanitize(NoteData note)
+    {
+        note.Title ??= "未命名笔记";
+        if (string.IsNullOrWhiteSpace(note.Folder)) note.Folder = "我的讲义";
+        note.CoverBase64 ??= "";
+        note.Pages ??= new List<PageData>();
+        if (note.Pages.Count == 0) note.Pages.Add(new PageData());
+        foreach (var page in note.Pages)
+        {
+            if (!(page.Width > 0) || !double.IsFinite(page.Width)) page.Width = 1120;
+            if (!(page.Height > 0) || !double.IsFinite(page.Height)) page.Height = 760;
+            page.Paper ??= "grid";
+            page.BgColor ??= "#FFFFFF";
+            if (!(page.Spacing > 0)) page.Spacing = 40;
+            page.BackgroundFile ??= "";
+            page.StrokesIsf ??= "";
+            page.Elements ??= new List<ElementData>();
+            foreach (var el in page.Elements)
+            {
+                el.Kind ??= "text";
+                el.Text ??= "";
+                el.Color ??= "#1C2436";
+                el.ImageBase64 ??= "";
+                el.Expr ??= "";
+                el.ShapeKind ??= "";
+                el.FillColor ??= "";
+                if (!(el.W > 0) || !double.IsFinite(el.W)) el.W = 320;
+                if (!(el.H > 0) || !double.IsFinite(el.H)) el.H = 80;
+                if (!double.IsFinite(el.X)) el.X = 0;
+                if (!double.IsFinite(el.Y)) el.Y = 0;
+                if (!double.IsFinite(el.Rotation)) el.Rotation = 0;
+                el.FontSize = Math.Clamp(el.FontSize, 8, 120);
+                el.StrokeWidth = Math.Clamp(el.StrokeWidth, 0.5, 32);
+            }
+        }
+        note.CurrentPage = Math.Clamp(note.CurrentPage, 0, note.Pages.Count - 1);
+        return note;
     }
 
     public static void Save(NoteData note)
