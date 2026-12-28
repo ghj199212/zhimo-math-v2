@@ -198,9 +198,6 @@ public partial class MainWindow
             var bg = LoadBackgroundImage(page);
             if (bg != null)
                 grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
-            var bg = LoadBackgroundImage(page);
-        if (bg != null)
-            grid.Children.Add(new Image { Source = bg, Stretch = Stretch.Fill });
 
         var canvas = new Canvas();
         foreach (var el in page.Elements)
