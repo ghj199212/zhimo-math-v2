@@ -3,20 +3,20 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>ZhimoMath</RootNamespace>
-    <AssemblyName>ZhimoMath</AssemblyName>
+    <AssemblyName>ZhimoNotes</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>2.1.0</Version>
-    <AssemblyVersion>2.1.0.0</AssemblyVersion>
-    <FileVersion>2.1.0.0</FileVersion>
-    <Product>知墨数学</Product>
+    <Version>2.2.0</Version>
+    <AssemblyVersion>2.2.0.0</AssemblyVersion>
+    <FileVersion>2.2.0.0</FileVersion>
+    <Product>知墨笔记</Product>
     <Company>高洪吉</Company>
     <Authors>高洪吉</Authors>
-    <Description>知墨数学原生版：课堂手写笔记、PDF批注、函数图像、数学图形、停顿修正</Description>
+    <Description>知墨笔记原生版：课堂手写笔记、PDF批注、函数图像、数学图形、停顿修正</Description>
   </PropertyGroup>
   <ItemGroup>
     <!-- PDF 导入渲染（PDFium+SkiaSharp 传递依赖，CI 在线还原） -->
