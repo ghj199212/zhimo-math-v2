@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>ZhimoMath</RootNamespace>
     <AssemblyName>ZhimoMath</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -10,12 +10,12 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <FileVersion>2.1.0.0</FileVersion>
     <Product>知墨数学</Product>
     <Company>高洪吉</Company>
     <Authors>高洪吉</Authors>
-    <Description>知墨数学原生版：课堂手写笔记、数学图形、停顿修正</Description>
+    <Description>知墨数学原生版：课堂手写笔记、PDF批注、函数图像、数学图形、停顿修正</Description>
   </PropertyGroup>
 </Project>
