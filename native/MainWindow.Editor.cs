@@ -141,7 +141,7 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) != true) return;
         SaveNow();
         var progress = new Progress<(int Done, int Total)>(t =>
-            SaveStateText.Text = $"导入 PDF {t.Done}/{t.Total} 页…");
+            SaveStateText.Text = t.Total > 0 ? $"导入 PDF {t.Done}/{t.Total} 页…" : $"导入 PDF 第 {t.Done} 页…");
         try
         {
             var result = await PdfImport.ImportAsync(dlg.FileName, progress);
