@@ -6,11 +6,13 @@ using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Globalization;
+using System.Windows.Data;
 using System.Windows.Threading;
 
 namespace ZhimoMath;
 
-public enum Tool { Ball, Fountain, Marker, Eraser, Lasso, Move, Text }
+public enum Tool { Ball, Fountain, Marker, Eraser, Lasso, Move, Text, Tape, Laser }
 
 /// <summary>页侧栏缩略图项。</summary>
 public sealed class PageThumb : INotifyPropertyChanged
@@ -23,6 +25,15 @@ public sealed class PageThumb : INotifyPropertyChanged
     }
     public string Label { get; set; } = "";
     public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>笔记库封面 base64 -> 图片。</summary>
+public sealed class CoverConverter : IValueConverter
+{
+    public object? Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is string s && s.Length > 0 ? MainWindow.ImageFromBase64(s) : null;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }
 
 public partial class MainWindow : Window
@@ -41,6 +52,8 @@ public partial class MainWindow : Window
     private bool _suppressTitle;
     private bool _suppressPageSelection;
     private bool _spaceDown;
+    private string _libraryFilter = "all";   // all | fav | trash | folder:<名称>
+    private bool _continuous;
 
     private readonly ObservableCollection<PageThumb> _thumbs = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
@@ -56,6 +69,7 @@ public partial class MainWindow : Window
         BuildColorPanel();
         BuildThicknessPanel();
         BuildShapePanel();
+        BuildInsertPanel();
         HookInkEvents();
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
         _thumbTimer.Tick += (_, _) => { _thumbTimer.Stop(); UpdateThumb(_pageIndex); };
@@ -73,12 +87,91 @@ public partial class MainWindow : Window
     private void RefreshLibrary()
     {
         string filter = SearchBox.Text.Trim();
-        var metas = Store.ListMetas()
-            .Where(m => filter.Length == 0 ||
-                        m.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var all = Store.ListMetas();
+        BuildFolderPanel(all);
+        var metas = all.Where(m =>
+        {
+            bool inView = _libraryFilter switch
+            {
+                "fav" => m.Favorite && !m.Trashed,
+                "trash" => m.Trashed,
+                _ when _libraryFilter.StartsWith("folder:") =>
+                    !m.Trashed && m.Folder == _libraryFilter[7..],
+                _ => !m.Trashed,
+            };
+            return inView && (filter.Length == 0 ||
+                        m.Title.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        }).ToList();
         NoteList.ItemsSource = metas;
+        LibraryEmpty.Text = _libraryFilter == "trash" ? "回收站是空的" : "这里还没有笔记";
         LibraryEmpty.Visibility = metas.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void BuildFolderPanel(List<NoteMeta> all)
+    {
+        FolderPanel.Children.Clear();
+        var folders = all.Where(m => !m.Trashed)
+            .Select(m => m.Folder)
+            .Distinct()
+            .OrderBy(f => f)
+            .ToList();
+        if (!folders.Contains("我的讲义")) folders.Insert(0, "我的讲义");
+        foreach (string folder in folders)
+        {
+            var btn = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = folder,
+                Style = (Style)FindResource("FilterBtn"),
+                IsChecked = _libraryFilter == "folder:" + folder,
+                Tag = folder,
+            };
+            btn.Click += (_, _) => SetLibraryFilter("folder:" + folder);
+            FolderPanel.Children.Add(btn);
+        }
+    }
+
+    private void SetLibraryFilter(string filter)
+    {
+        _libraryFilter = filter;
+        FilterAll.IsChecked = filter == "all";
+        FilterFav.IsChecked = filter == "fav";
+        FilterTrash.IsChecked = filter == "trash";
+        RefreshLibrary();
+    }
+
+    private void OnFilterAll(object sender, RoutedEventArgs e) => SetLibraryFilter("all");
+    private void OnFilterFav(object sender, RoutedEventArgs e) => SetLibraryFilter("fav");
+    private void OnFilterTrash(object sender, RoutedEventArgs e) => SetLibraryFilter("trash");
+
+    private void OnNewFolder(object sender, RoutedEventArgs e)
+    {
+        string? name = PromptDialog.Show(this, "新建文件夹", "");
+        if (name == null) return;
+        // 建一个空笔记占位会污染库；改为直接切到该文件夹视图，
+        // 新建笔记时自动归入当前文件夹
+        SetLibraryFilter("folder:" + name);
+    }
+
+    private void OnToggleFavorite(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: NoteMeta meta }) return;
+        var note = Store.Load(meta.Id);
+        if (note == null) return;
+        note.Favorite = !note.Favorite;
+        Store.Save(note);
+        RefreshLibrary();
+    }
+
+    private void OnMoveFolder(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: NoteMeta meta }) return;
+        string? name = PromptDialog.Show(this, "移动到文件夹（输入文件夹名）", meta.Folder);
+        if (name == null) return;
+        var note = Store.Load(meta.Id);
+        if (note == null) return;
+        note.Folder = name;
+        Store.Save(note);
+        RefreshLibrary();
     }
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e) => RefreshLibrary();
@@ -88,6 +181,7 @@ public partial class MainWindow : Window
         var note = new NoteData
         {
             Title = $"未命名笔记 {DateTime.Now:MM-dd HH:mm}",
+            Folder = _libraryFilter.StartsWith("folder:") ? _libraryFilter[7..] : "我的讲义",
         };
         Store.Save(note);
         OpenNote(note);
@@ -132,10 +226,26 @@ public partial class MainWindow : Window
     private void OnDeleteNote(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: NoteMeta meta }) return;
-        var result = MessageBox.Show($"确定删除笔记「{meta.Title}」吗？删除后不能恢复。",
-            "知墨数学", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (result != MessageBoxResult.Yes) return;
-        Store.Delete(meta.Id);
+        var note = Store.Load(meta.Id);
+        if (note == null) return;
+        if (meta.Trashed)
+        {
+            var result = MessageBox.Show(
+                $"在回收站中删除「{meta.Title}」将彻底删除且不能恢复，确定吗？\n（点「否」则恢复到笔记库）",
+                "知墨数学", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (result == MessageBoxResult.Yes) Store.Delete(meta.Id);
+            else if (result == MessageBoxResult.No)
+            {
+                note.Trashed = false;
+                Store.Save(note);
+            }
+            else return;
+        }
+        else
+        {
+            note.Trashed = true;
+            Store.Save(note);
+        }
         RefreshLibrary();
     }
 
@@ -143,6 +253,10 @@ public partial class MainWindow : Window
 
     private void OpenNote(NoteData note)
     {
+        _continuous = false;
+        ChkContinuous.IsChecked = false;
+        ContScroll.Visibility = Visibility.Collapsed;
+        PageScroll.Visibility = Visibility.Visible;
         _note = note;
         _suppressTitle = true;
         TitleBox.Text = note.Title;
@@ -188,7 +302,7 @@ public partial class MainWindow : Window
         TopBar.Visibility = Visibility.Collapsed;
         Sidebar.Visibility = Visibility.Collapsed;
         SidebarColumn.Width = new GridLength(0);
-        BtnTeach.Content = "退出授课";
+        TeachLabel.Text = "退出授课";
         BtnTeach.Background = new SolidColorBrush(Color.FromRgb(0xED, 0x40, 0x49));
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(FitPage));
     }
@@ -201,8 +315,8 @@ public partial class MainWindow : Window
         WindowState = _prevState;
         TopBar.Visibility = Visibility.Visible;
         Sidebar.Visibility = Visibility.Visible;
-        SidebarColumn.Width = new GridLength(150);
-        BtnTeach.Content = "开始授课";
+        SidebarColumn.Width = new GridLength(156);
+        TeachLabel.Text = "开始授课";
         BtnTeach.Background = new SolidColorBrush(Color.FromRgb(0x19, 0xA4, 0x69));
     }
 
@@ -215,6 +329,9 @@ public partial class MainWindow : Window
 
     private void OnCorrectionToggle(object sender, RoutedEventArgs e) =>
         _correction = ChkCorrection.IsChecked == true;
+
+    private void OnContinuousToggle(object sender, RoutedEventArgs e) =>
+        SetContinuous(ChkContinuous.IsChecked == true);
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e)
     {
@@ -264,6 +381,15 @@ public partial class MainWindow : Window
                 if (_pageIndex > 0) LoadPage(_pageIndex - 1);
                 e.Handled = true;
                 break;
+            case Key.B: SetTool(Tool.Ball); e.Handled = true; break;
+            case Key.F: SetTool(Tool.Fountain); e.Handled = true; break;
+            case Key.H: SetTool(Tool.Marker); e.Handled = true; break;
+            case Key.E: SetTool(Tool.Eraser); e.Handled = true; break;
+            case Key.L: SetTool(Tool.Lasso); e.Handled = true; break;
+            case Key.V: SetTool(Tool.Move); e.Handled = true; break;
+            case Key.T: SetTool(Tool.Text); e.Handled = true; break;
+            case Key.G: SetTool(Tool.Tape); e.Handled = true; break;
+            case Key.J: SetTool(Tool.Laser); e.Handled = true; break;
             case Key.F5:
                 OnToggleTeach(sender, e);
                 e.Handled = true;
