@@ -4,8 +4,11 @@
         xmlns:local="clr-namespace:ZhimoMath"
         Title="知墨数学"
         WindowState="Maximized"
-        Background="#F2F5FA"
+        Background="#EDF1F7"
         FontFamily="Microsoft YaHei UI, Microsoft YaHei, sans-serif">
+    <Window.Resources>
+        <local:CoverConverter x:Key="CoverConverter"/>
+    </Window.Resources>
     <Grid>
         <!-- ============ 笔记库 ============ -->
         <Grid x:Name="LibraryView">
@@ -13,76 +16,127 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Border Background="White" BorderBrush="#DFE6F0" BorderThickness="0,0,0,1" Padding="20,12">
+            <Border Background="White" BorderBrush="#DFE6F0" BorderThickness="0,0,0,1" Padding="22,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="知墨数学" FontSize="22" FontWeight="Bold" Foreground="#1C2436"/>
-                        <TextBlock Text="作者 高洪吉" FontSize="12" Foreground="#8A94A6"
-                                   VerticalAlignment="Bottom" Margin="10,0,0,3"/>
+                        <Border Width="38" Height="38" CornerRadius="10" Background="#2464E9">
+                            <TextBlock Text="知" Foreground="White" FontSize="19" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="知墨数学" FontSize="19" FontWeight="Bold" Foreground="#1C2436"/>
+                            <TextBlock Text="作者 高洪吉" FontSize="11" Foreground="#8A94A6"/>
+                        </StackPanel>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBox x:Name="SearchBox" Width="220" Height="34" FontSize="13"
-                                 VerticalContentAlignment="Center" Padding="8,0"
-                                 TextChanged="OnSearchChanged" ToolTip="搜索笔记"/>
-                        <Button Content="＋ 新建笔记" Height="34" Margin="10,0,0,0" Padding="16,0"
-                                FontSize="13" Background="#2464E9" Foreground="White"
-                                BorderThickness="0" Cursor="Hand" Click="OnNewNote"/>
+                        <Border Background="#EEF2F8" CornerRadius="10" Height="38" Width="240">
+                            <TextBox x:Name="SearchBox" FontSize="13" BorderThickness="0"
+                                     Background="Transparent" VerticalContentAlignment="Center"
+                                     Padding="12,0" TextChanged="OnSearchChanged" ToolTip="搜索笔记"/>
+                        </Border>
+                        <Button Content="导入 PDF" Height="38" Margin="10,0,0,0" Padding="16,0"
+                                FontSize="13.5" Background="#EEF2F8" Foreground="#1C2436"
+                                BorderThickness="0" Cursor="Hand" Click="OnImportPdf"/>
+                        <Button Content="＋ 新建笔记" Style="{StaticResource PrimaryBtn}"
+                                Margin="10,0,0,0" Click="OnNewNote"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
             <Grid Grid.Row="1">
-                <ListBox x:Name="NoteList" Background="Transparent" BorderThickness="0"
-                         Margin="16" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         MouseDoubleClick="OnNoteDoubleClick">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Margin" Value="6"/>
-                            <Setter Property="Padding" Value="0"/>
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <ContentPresenter/>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Width="240" Height="130" Background="White" CornerRadius="10"
-                                    BorderBrush="#DFE6F0" BorderThickness="1" Padding="14">
-                                <DockPanel>
-                                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal">
-                                        <Button Content="打开" Tag="{Binding}" Click="OnOpenNote"
-                                                Padding="10,3" Margin="0,0,6,0" Cursor="Hand"/>
-                                        <Button Content="重命名" Tag="{Binding}" Click="OnRenameNote"
-                                                Padding="10,3" Margin="0,0,6,0" Cursor="Hand"/>
-                                        <Button Content="删除" Tag="{Binding}" Click="OnDeleteNote"
-                                                Padding="10,3" Cursor="Hand"/>
-                                    </StackPanel>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="196"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <!-- 筛选侧栏：全部/收藏/文件夹/回收站 -->
+                <Border Background="#F7F9FC" BorderBrush="#DFE6F0" BorderThickness="0,0,1,0">
+                    <StackPanel Margin="0,14,0,0">
+                        <ToggleButton x:Name="FilterAll" Content="全部笔记" Style="{StaticResource FilterBtn}"
+                                      IsChecked="True" Click="OnFilterAll"/>
+                        <ToggleButton x:Name="FilterFav" Content="★ 我的收藏" Style="{StaticResource FilterBtn}"
+                                      Click="OnFilterFav"/>
+                        <TextBlock Text="文件夹" FontSize="11.5" Foreground="#8A94A6"
+                                   Margin="24,16,0,6"/>
+                        <StackPanel x:Name="FolderPanel"/>
+                        <Button Content="＋ 新建文件夹" Style="{StaticResource CardBtn}"
+                                Margin="10,8,10,0" Height="34" Click="OnNewFolder"/>
+                        <Border Height="1" Background="#DFE6F0" Margin="16,18,16,12"/>
+                        <ToggleButton x:Name="FilterTrash" Content="回收站" Style="{StaticResource FilterBtn}"
+                                      Click="OnFilterTrash"/>
+                    </StackPanel>
+                </Border>
+                <Grid Grid.Column="1">
+                    <ListBox x:Name="NoteList" Background="Transparent" BorderThickness="0"
+                             Margin="18" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             MouseDoubleClick="OnNoteDoubleClick">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Margin" Value="7"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="Card" Width="252" Background="White" CornerRadius="14"
+                                        BorderBrush="#E2E9F3" BorderThickness="1">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="12" ShadowDepth="1" Opacity="0.10"/>
+                                    </Border.Effect>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
-                                                   Foreground="#1C2436" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding UpdatedText}" FontSize="12"
-                                                   Foreground="#8A94A6" Margin="0,6,0,0"/>
-                                        <TextBlock Text="{Binding PagesText}" FontSize="12"
-                                                   Foreground="#8A94A6" Margin="0,2,0,0"/>
+                                        <Border Height="128" CornerRadius="14,14,0,0" Background="#F2F6FC"
+                                                ClipToBounds="True">
+                                            <Grid>
+                                                <TextBlock Text="知墨数学" FontSize="15" Foreground="#B9C6D8"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <Image Source="{Binding CoverBase64, Converter={StaticResource CoverConverter}}"
+                                                       Stretch="UniformToFill"/>
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Margin="14,10,14,12">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding FavoriteMark}"
+                                                           FontSize="15" Foreground="#F49A23"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold"
+                                                           Foreground="#1C2436" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <TextBlock FontSize="11.5" Foreground="#8A94A6" Margin="0,4,0,10">
+                                                <Run Text="{Binding Folder}"/><Run Text=" · "/><Run Text="{Binding PagesText}"/><Run Text=" · "/><Run Text="{Binding UpdatedText}"/>
+                                            </TextBlock>
+                                            <WrapPanel>
+                                                <Button Content="打开" Tag="{Binding}" Click="OnOpenNote" Style="{StaticResource CardBtn}"/>
+                                                <Button Content="收藏" Tag="{Binding}" Click="OnToggleFavorite" Style="{StaticResource CardBtn}"/>
+                                                <Button Content="文件夹" Tag="{Binding}" Click="OnMoveFolder" Style="{StaticResource CardBtn}"/>
+                                                <Button Content="重命名" Tag="{Binding}" Click="OnRenameNote" Style="{StaticResource CardBtn}"/>
+                                                <Button Content="删除" Tag="{Binding}" Click="OnDeleteNote" Style="{StaticResource CardBtn}"/>
+                                            </WrapPanel>
+                                        </StackPanel>
                                     </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock x:Name="LibraryEmpty" Text="还没有笔记，点右上角「新建笔记」开始"
-                           FontSize="15" Foreground="#8A94A6"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Visibility="Collapsed"/>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Card" Property="BorderBrush" Value="#2464E9"/>
+                                    </Trigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="LibraryEmpty" Text="这里还没有笔记"
+                               FontSize="15" Foreground="#8A94A6"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Visibility="Collapsed"/>
+                </Grid>
             </Grid>
         </Grid>
 
@@ -94,20 +148,20 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 顶栏 -->
             <Border x:Name="TopBar" Background="White" BorderBrush="#DFE6F0"
-                    BorderThickness="0,0,0,1" Padding="10,6">
+                    BorderThickness="0,0,0,1" Padding="12,6">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="← 笔记库" Style="{StaticResource TopBtn}" Click="OnBackToLibrary"/>
-                        <TextBox x:Name="TitleBox" Width="260" Height="34" FontSize="15"
+                        <TextBox x:Name="TitleBox" Width="280" Height="36" FontSize="15.5"
                                  FontWeight="SemiBold" BorderThickness="0" Background="Transparent"
-                                 VerticalContentAlignment="Center" Margin="8,0,0,0"
+                                 VerticalContentAlignment="Center" Margin="10,0,0,0"
                                  TextChanged="OnTitleChanged"/>
                         <TextBlock x:Name="SaveStateText" Text="" FontSize="12" Foreground="#8A94A6"
                                    VerticalAlignment="Center" Margin="6,0,0,0"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="导入 PDF" Style="{StaticResource TopBtn}" Click="OnImportPdf"/>
                         <Button Content="导出 PNG" Style="{StaticResource TopBtn}" Click="OnExportPng"/>
                         <Button Content="导出 PDF" Style="{StaticResource TopBtn}" Click="OnExportPdf"/>
                         <Button x:Name="BtnSettings" Content="设置" Style="{StaticResource TopBtn}"
@@ -116,10 +170,9 @@
                 </DockPanel>
             </Border>
 
-            <!-- 主区：页侧栏 + 画布 -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="SidebarColumn" Width="150"/>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="156"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
@@ -127,24 +180,21 @@
                         BorderThickness="0,0,1,0">
                     <DockPanel>
                         <WrapPanel DockPanel.Dock="Bottom" Margin="6" HorizontalAlignment="Center">
-                            <Button Content="＋页" Style="{StaticResource TopBtn}" Click="OnAddPage"
-                                    ToolTip="新增一页"/>
-                            <Button Content="复制" Style="{StaticResource TopBtn}" Click="OnDuplicatePage"
-                                    ToolTip="复制当前页"/>
-                            <Button Content="删页" Style="{StaticResource TopBtn}" Click="OnDeletePage"
-                                    ToolTip="删除当前页"/>
+                            <Button Content="＋页" Style="{StaticResource TopBtn}" Click="OnAddPage" ToolTip="新增一页"/>
+                            <Button Content="复制" Style="{StaticResource TopBtn}" Click="OnDuplicatePage" ToolTip="复制当前页"/>
+                            <Button Content="删页" Style="{StaticResource TopBtn}" Click="OnDeletePage" ToolTip="删除当前页"/>
                             <Button x:Name="BtnTemplate" Content="纸纹" Style="{StaticResource TopBtn}"
                                     Click="OnTemplateMenu" ToolTip="空白/横线/网格/点阵"/>
                             <Button Content="横竖" Style="{StaticResource TopBtn}" Click="OnToggleOrientation"
                                     ToolTip="切换横版/竖版"/>
                         </WrapPanel>
                         <ListBox x:Name="PageList" Background="Transparent" BorderThickness="0"
-                                 Margin="6" SelectionChanged="OnPageSelected"
+                                 Margin="8" SelectionChanged="OnPageSelected"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
-                                    <Setter Property="Padding" Value="3"/>
-                                    <Setter Property="Margin" Value="0,0,0,6"/>
+                                    <Setter Property="Padding" Value="4"/>
+                                    <Setter Property="Margin" Value="0,0,0,8"/>
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 </Style>
                             </ListBox.ItemContainerStyle>
@@ -152,13 +202,12 @@
                                 <DataTemplate>
                                     <StackPanel>
                                         <Border Background="White" BorderBrush="#C9D4E6"
-                                                BorderThickness="1" CornerRadius="4">
-                                            <Image Source="{Binding Thumb}" Stretch="Uniform"
-                                                   Height="84"/>
+                                                BorderThickness="1" CornerRadius="6">
+                                            <Image Source="{Binding Thumb}" Stretch="Uniform" Height="88"/>
                                         </Border>
                                         <TextBlock Text="{Binding Label}" FontSize="11"
                                                    Foreground="#5A6577" HorizontalAlignment="Center"
-                                                   Margin="0,2,0,0"/>
+                                                   Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -166,85 +215,197 @@
                     </DockPanel>
                 </Border>
 
-                <ScrollViewer x:Name="PageScroll" Grid.Column="1"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Auto"
-                              Background="#DCE3EF"
-                              PanningMode="None"
-                              PreviewMouseWheel="OnPageMouseWheel"
-                              PreviewMouseDown="OnPagePreviewMouseDown"
-                              PreviewMouseMove="OnPagePreviewMouseMove"
-                              PreviewMouseUp="OnPagePreviewMouseUp"
-                              SizeChanged="OnPageScrollSizeChanged">
-                    <Grid x:Name="PageWrap">
-                        <Border x:Name="PageBorder" Background="White" Margin="24"
-                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                BorderBrush="#B9C6D8" BorderThickness="1">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.25"/>
-                            </Border.Effect>
-                            <Grid x:Name="PageGrid" Width="1120" Height="760">
-                                <local:PaperBackground x:Name="Paper"/>
-                                <Canvas x:Name="ElementCanvas" Background="Transparent"/>
-                                <InkCanvas x:Name="Ink" Background="Transparent"/>
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </ScrollViewer>
+                <Grid Grid.Column="1">
+                    <!-- 单页模式 -->
+                    <ScrollViewer x:Name="PageScroll"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Background="#DCE3EF"
+                                  PanningMode="None"
+                                  PreviewMouseWheel="OnPageMouseWheel"
+                                  PreviewMouseDown="OnPagePreviewMouseDown"
+                                  PreviewMouseMove="OnPagePreviewMouseMove"
+                                  PreviewMouseUp="OnPagePreviewMouseUp"
+                                  SizeChanged="OnPageScrollSizeChanged">
+                        <Grid x:Name="PageWrap">
+                            <Border x:Name="PageBorder" Background="White" Margin="26"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BorderBrush="#B9C6D8" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.25"/>
+                                </Border.Effect>
+                                <Grid x:Name="PageGrid" Width="1120" Height="760" ClipToBounds="True">
+                                    <local:PaperBackground x:Name="Paper"/>
+                                    <Image x:Name="PageBackgroundImage" Stretch="Fill"
+                                           IsHitTestVisible="False" Visibility="Collapsed"/>
+                                    <Canvas x:Name="ElementCanvas" Background="Transparent"/>
+                                    <InkCanvas x:Name="Ink" Background="Transparent"/>
+                                    <Canvas x:Name="LaserCanvas" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </ScrollViewer>
+                    <!-- 连续滚动模式 -->
+                    <ScrollViewer x:Name="ContScroll" Visibility="Collapsed"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Background="#DCE3EF" PanningMode="None"
+                                  PreviewMouseWheel="OnPageMouseWheel">
+                        <StackPanel x:Name="ContPanel" Margin="0,26,0,26"
+                                    HorizontalAlignment="Center"/>
+                    </ScrollViewer>
+                </Grid>
             </Grid>
 
-            <!-- 底部工具栏（紧凑，居中；开始授课在最右不被遮挡） -->
-            <Border Grid.Row="2" Background="Transparent" Padding="0,6,0,8">
-                <Border Background="White" CornerRadius="14" BorderBrush="#DFE6F0"
-                        BorderThickness="1" HorizontalAlignment="Center" Padding="8,4">
+            <!-- 底部工具栏：图标化、紧凑；开始授课最右独立不被遮挡 -->
+            <Border Grid.Row="2" Background="Transparent" Padding="0,6,0,9">
+                <Border Background="White" CornerRadius="16" BorderBrush="#DFE6F0"
+                        BorderThickness="1" HorizontalAlignment="Center" Padding="8,5">
                     <Border.Effect>
-                        <DropShadowEffect BlurRadius="12" ShadowDepth="1" Opacity="0.18"/>
+                        <DropShadowEffect BlurRadius="16" ShadowDepth="1" Opacity="0.20"/>
                     </Border.Effect>
                     <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <ToggleButton x:Name="ToolBall" Content="圆珠笔" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolBall" ToolTip="固定粗细"/>
-                        <ToggleButton x:Name="ToolFountain" Content="钢笔" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolFountain" ToolTip="压感粗细"/>
-                        <ToggleButton x:Name="ToolMarker" Content="荧光笔" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolMarker"/>
-                        <ToggleButton x:Name="ToolEraser" Content="橡皮" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolEraser" ToolTip="再点一次切换整笔/局部"/>
-                        <ToggleButton x:Name="ToolLasso" Content="套索" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolLasso" ToolTip="圈选笔迹后可移动/缩放，Delete 删除"/>
-                        <ToggleButton x:Name="ToolMove" Content="移动" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolMove" ToolTip="拖动画布，拖动文本/图片"/>
-                        <Button x:Name="BtnShapes" Content="图形" Style="{StaticResource BarBtn}"
-                                Click="OnShapesMenu" ToolTip="插入数学图形"/>
-                        <ToggleButton x:Name="ToolText" Content="文本" Style="{StaticResource ToolBtn}"
-                                      Click="OnToolText" ToolTip="点画布添加文本框"/>
-                        <Button Content="图片" Style="{StaticResource BarBtn}" Click="OnInsertImage"/>
-                        <Border Width="1" Background="#DFE6F0" Margin="6,6"/>
-                        <Button x:Name="BtnColor" Style="{StaticResource BarBtn}" Click="OnColorMenu"
-                                ToolTip="颜色">
-                            <Ellipse x:Name="ColorDot" Width="20" Height="20" Fill="#1C2436"
-                                     Stroke="#C9D4E6" StrokeThickness="1"/>
+                        <ToggleButton x:Name="ToolBall" Style="{StaticResource ToolBtn}" Click="OnToolBall" ToolTip="圆珠笔（B）固定粗细">
+                            <StackPanel>
+                                <Path Data="M5,19 L6.5,13.5 L16,4 L20,8 L10.5,17.5 Z M4,21 L20,21"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="圆珠笔" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolFountain" Style="{StaticResource ToolBtn}" Click="OnToolFountain" ToolTip="钢笔（F）压感粗细">
+                            <StackPanel>
+                                <Path Data="M12,3 L19,15 L12,21 L5,15 Z M12,9 L12,17 M12,13 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="钢笔" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolMarker" Style="{StaticResource ToolBtn}" Click="OnToolMarker" ToolTip="荧光笔（H）">
+                            <StackPanel>
+                                <Path Data="M6,18 L14,4 L20,7 L12,20 Z M4,21 L16,21"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="荧光笔" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolEraser" Style="{StaticResource ToolBtn}" Click="OnToolEraser" ToolTip="橡皮（E）再点切换整笔/局部">
+                            <StackPanel>
+                                <Path Data="M5,16 L14,5 L20,11 L15,19 L8,19 Z M8,19 L20,19"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="橡皮" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolLasso" Style="{StaticResource ToolBtn}" Click="OnToolLasso" ToolTip="套索（L）圈选后可移动/缩放，Delete 删除">
+                            <StackPanel>
+                                <Path Data="M12,4 a8,7 0 1,0 0.1,0 M17,17 L21,21"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" StrokeDashArray="2.4,2" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="套索" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolMove" Style="{StaticResource ToolBtn}" Click="OnToolMove" ToolTip="移动（V）拖动画布与元素">
+                            <StackPanel>
+                                <Path Data="M12,3 L12,21 M3,12 L21,12 M12,3 L9,6 M12,3 L15,6 M12,21 L9,18 M12,21 L15,18 M3,12 L6,9 M3,12 L6,15 M21,12 L18,9 M21,12 L18,15"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="移动" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Width="1" Background="#DFE6F0" Margin="6,8"/>
+                        <Button x:Name="BtnInsert" Style="{StaticResource BarBtn}" Width="52" Click="OnInsertMenu"
+                                ToolTip="插入：图形/函数/文本/图片/截图">
+                            <StackPanel>
+                                <Path Data="M12,5 L12,19 M5,12 L19,12"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="2" Width="24" Height="24"/>
+                                <TextBlock Text="插入" HorizontalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
-                        <Button x:Name="BtnThickness" Content="粗细 3" Style="{StaticResource BarBtn}"
-                                Click="OnThicknessMenu"/>
-                        <Border Width="1" Background="#DFE6F0" Margin="6,6"/>
-                        <Button x:Name="BtnUndo" Content="撤销" Style="{StaticResource BarBtn}"
-                                Click="OnUndo"/>
-                        <Button x:Name="BtnRedo" Content="重做" Style="{StaticResource BarBtn}"
-                                Click="OnRedo"/>
-                        <Border Width="1" Background="#DFE6F0" Margin="6,6"/>
-                        <Button Content="－" Style="{StaticResource BarBtn}" MinWidth="32"
-                                Click="OnZoomOut"/>
+                        <ToggleButton x:Name="ToolTape" Style="{StaticResource ToolBtn}" Click="OnToolTape" ToolTip="遮挡胶带：拖出胶带块，点击显隐">
+                            <StackPanel>
+                                <Path Data="M4,8 L20,8 L20,16 L4,16 Z M8,8 L8,16 M16,8 L16,16"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="胶带" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="ToolLaser" Style="{StaticResource ToolBtn}" Click="OnToolLaser" ToolTip="激光笔：临时轨迹不保存">
+                            <StackPanel>
+                                <Path Data="M12,12 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M12,3 L12,6 M12,18 L12,21 M3,12 L6,12 M18,12 L21,12 M5.5,5.5 L7.5,7.5 M16.5,16.5 L18.5,18.5 M18.5,5.5 L16.5,7.5 M7.5,16.5 L5.5,18.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="激光笔" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Width="1" Background="#DFE6F0" Margin="6,8"/>
+                        <Button x:Name="BtnColor" Style="{StaticResource BarBtn}" Width="52" Click="OnColorMenu" ToolTip="颜色">
+                            <StackPanel>
+                                <Ellipse x:Name="ColorDot" Width="22" Height="22" Fill="#1C2436"
+                                         Stroke="#C9D4E6" StrokeThickness="1" HorizontalAlignment="Center"/>
+                                <TextBlock Text="颜色" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnThickness" Style="{StaticResource BarBtn}" Width="52" Click="OnThicknessMenu" ToolTip="粗细">
+                            <StackPanel>
+                                <Path Data="M4,7 L20,7 M4,12 L20,12 M4,17 L20,17"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.6" Width="24" Height="24"/>
+                                <TextBlock x:Name="ThicknessLabel" Text="粗细 3" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Background="#DFE6F0" Margin="6,8"/>
+                        <Button x:Name="BtnUndo" Style="{StaticResource BarBtn}" Width="48" Click="OnUndo" ToolTip="撤销 Ctrl+Z">
+                            <StackPanel>
+                                <Path Data="M8,6 L4,10 L8,14 M4,10 L14,10 a5,5 0 0,1 0,10 L10,20"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="撤销" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnRedo" Style="{StaticResource BarBtn}" Width="48" Click="OnRedo" ToolTip="重做 Ctrl+Y">
+                            <StackPanel>
+                                <Path Data="M16,6 L20,10 L16,14 M20,10 L10,10 a5,5 0 0,0 0,10 L14,20"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="重做" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource BarBtn}" Width="48" Click="OnRotateSelected" ToolTip="旋转选中笔迹 15°">
+                            <StackPanel>
+                                <Path Data="M19,12 a7,7 0 1,1 -2,-4.9 M19,3 L19,8 L14,8"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.7" Fill="Transparent" Width="24" Height="24"/>
+                                <TextBlock Text="旋转" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Background="#DFE6F0" Margin="6,8"/>
+                        <Button Content="－" Style="{StaticResource BarBtn}" MinWidth="34" FontSize="16" Click="OnZoomOut"/>
                         <TextBlock x:Name="ZoomText" Text="100%" FontSize="12" Foreground="#5A6577"
-                                   VerticalAlignment="Center" Width="44" TextAlignment="Center"/>
-                        <Button Content="＋" Style="{StaticResource BarBtn}" MinWidth="32"
-                                Click="OnZoomIn"/>
-                        <Button Content="适宽" Style="{StaticResource BarBtn}" Click="OnFitWidth"/>
-                        <Button Content="适页" Style="{StaticResource BarBtn}" Click="OnFitPage"/>
-                        <Border Width="1" Background="#DFE6F0" Margin="6,6"/>
-                        <Button x:Name="BtnTeach" Content="开始授课" Height="40" Padding="16,0"
-                                FontSize="13" FontWeight="SemiBold" Background="#19A469"
+                                   VerticalAlignment="Center" Width="46" TextAlignment="Center"/>
+                        <Button Content="＋" Style="{StaticResource BarBtn}" MinWidth="34" FontSize="16" Click="OnZoomIn"/>
+                        <Button Content="适宽" Style="{StaticResource BarBtn}" FontSize="12.5" Click="OnFitWidth"/>
+                        <Button Content="适页" Style="{StaticResource BarBtn}" FontSize="12.5" Click="OnFitPage"/>
+                        <Border Width="1" Background="#DFE6F0" Margin="6,8"/>
+                        <Button x:Name="BtnTeach" Height="48" Padding="18,0"
+                                FontSize="14" FontWeight="SemiBold" Background="#19A469"
                                 Foreground="White" BorderThickness="0" Cursor="Hand"
-                                Click="OnToggleTeach" ToolTip="全屏授课（Esc 退出）"/>
+                                Click="OnToggleTeach" ToolTip="全屏授课（F5，Esc 退出）">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" CornerRadius="12"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M8,5 L19,12 L8,19 Z" Fill="White" Width="20" Height="20"
+                                      VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TeachLabel" Text="开始授课" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                        </Button>
                     </WrapPanel>
                 </Border>
             </Border>
@@ -252,59 +413,71 @@
 
         <!-- ============ 弹出面板 ============ -->
         <Popup x:Name="ColorPopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="10" Margin="0,0,0,6">
-                <WrapPanel x:Name="ColorPanel" Width="176"/>
+            <Border Style="{StaticResource PopupCard}">
+                <StackPanel>
+                    <TextBlock Text="颜色" FontSize="12.5" Foreground="#7A8699" Margin="2,0,0,8"/>
+                    <WrapPanel x:Name="ColorPanel" Width="196"/>
+                </StackPanel>
             </Border>
         </Popup>
         <Popup x:Name="ThicknessPopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="10" Margin="0,0,0,6">
-                <StackPanel x:Name="ThicknessPanel"/>
+            <Border Style="{StaticResource PopupCard}">
+                <StackPanel>
+                    <TextBlock Text="笔粗细" FontSize="12.5" Foreground="#7A8699" Margin="2,0,0,8"/>
+                    <StackPanel x:Name="ThicknessPanel"/>
+                </StackPanel>
             </Border>
         </Popup>
-        <Popup x:Name="ShapePopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="10" Margin="0,0,0,6">
-                <WrapPanel x:Name="ShapePanel" Width="352"/>
+        <Popup x:Name="InsertPopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+            <Border Style="{StaticResource PopupCard}">
+                <StackPanel Width="300">
+                    <TextBlock Text="插入" FontSize="12.5" Foreground="#7A8699" Margin="2,0,0,8"/>
+                    <WrapPanel x:Name="InsertPanel"/>
+                    <TextBlock Text="数学图形" FontSize="12.5" Foreground="#7A8699" Margin="2,12,0,8"/>
+                    <WrapPanel x:Name="ShapePanel"/>
+                </StackPanel>
             </Border>
         </Popup>
         <Popup x:Name="EraserPopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="10" Margin="0,0,0,6">
+            <Border Style="{StaticResource PopupCard}">
                 <StackPanel>
-                    <Button Content="整笔擦除" Tag="stroke" Click="OnEraserMode"
-                            Padding="14,7" Margin="0,0,0,6" Cursor="Hand"/>
-                    <Button Content="局部擦除" Tag="point" Click="OnEraserMode"
-                            Padding="14,7" Cursor="Hand"/>
+                    <Button Content="整笔擦除" Tag="stroke" Click="OnEraserMode" Style="{StaticResource CardBtn}"
+                            Height="40" Margin="0,0,0,6" FontSize="13.5"/>
+                    <Button Content="局部擦除" Tag="point" Click="OnEraserMode" Style="{StaticResource CardBtn}"
+                            Height="40" FontSize="13.5"/>
                 </StackPanel>
             </Border>
         </Popup>
         <Popup x:Name="TemplatePopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="10" Margin="0,0,0,6">
+            <Border Style="{StaticResource PopupCard}">
                 <StackPanel>
-                    <Button Content="空白" Tag="plain" Click="OnTemplatePick" Padding="14,7" Margin="0,0,0,6" Cursor="Hand"/>
-                    <Button Content="横线" Tag="ruled" Click="OnTemplatePick" Padding="14,7" Margin="0,0,0,6" Cursor="Hand"/>
-                    <Button Content="网格" Tag="grid" Click="OnTemplatePick" Padding="14,7" Margin="0,0,0,6" Cursor="Hand"/>
-                    <Button Content="点阵" Tag="dots" Click="OnTemplatePick" Padding="14,7" Cursor="Hand"/>
+                    <Button Content="空白" Tag="plain" Click="OnTemplatePick" Style="{StaticResource CardBtn}" Height="38" Margin="0,0,0,6"/>
+                    <Button Content="横线" Tag="ruled" Click="OnTemplatePick" Style="{StaticResource CardBtn}" Height="38" Margin="0,0,0,6"/>
+                    <Button Content="网格" Tag="grid" Click="OnTemplatePick" Style="{StaticResource CardBtn}" Height="38" Margin="0,0,0,6"/>
+                    <Button Content="点阵" Tag="dots" Click="OnTemplatePick" Style="{StaticResource CardBtn}" Height="38"/>
                 </StackPanel>
             </Border>
         </Popup>
-        <Popup x:Name="SettingsPopup" Placement="Bottom" HorizontalOffset="-240"
+        <Popup x:Name="SettingsPopup" Placement="Bottom" HorizontalOffset="-260"
                StaysOpen="False" AllowsTransparency="True">
-            <Border Background="White" CornerRadius="10" BorderBrush="#DFE6F0" BorderThickness="1"
-                    Padding="16" Margin="0,6,0,0" Width="300">
+            <Border Style="{StaticResource PopupCard}" Margin="0,6,0,0" Width="320" Padding="18">
                 <StackPanel>
-                    <TextBlock Text="设置" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <CheckBox x:Name="ChkCorrection" Content="手写停顿修正（停笔 0.5 秒规整图形）"
-                              IsChecked="True" Margin="0,0,0,10" Click="OnCorrectionToggle"/>
-                    <TextBlock Text="知墨数学 原生版 v2.0.0" FontSize="12" Foreground="#5A6577"/>
-                    <TextBlock Text="作者：高洪吉" FontSize="12" Foreground="#5A6577" Margin="0,3,0,0"/>
+                              IsChecked="True" FontSize="13" Margin="0,0,0,10" Click="OnCorrectionToggle"/>
+                    <CheckBox x:Name="ChkContinuous" Content="连续滚动模式（多页纵向连排书写）"
+                              FontSize="13" Margin="0,0,0,14" Click="OnContinuousToggle"/>
+                    <Border Height="1" Background="#DFE6F0" Margin="0,0,0,12"/>
+                    <TextBlock Text="快捷键" FontSize="12.5" Foreground="#7A8699" Margin="0,0,0,6"/>
+                    <TextBlock FontSize="12" Foreground="#5A6577" LineHeight="19" TextWrapping="Wrap"
+                               Text="B 圆珠笔 · F 钢笔 · H 荧光笔 · E 橡皮 · L 套索 · V 移动 · T 文本 · G 胶带 · J 激光笔&#x0a;Ctrl+Z/Y 撤销重做 · Ctrl+S 保存 · Delete 删除 · PageUp/Down 翻页&#x0a;Ctrl+滚轮 缩放 · 空格拖动平移 · F5 授课 · Esc 退出"/>
+                    <Border Height="1" Background="#DFE6F0" Margin="0,12,0,12"/>
+                    <TextBlock Text="知墨数学 原生版 v2.1.0" FontSize="12.5" Foreground="#5A6577"/>
+                    <TextBlock Text="作者：高洪吉" FontSize="12.5" Foreground="#5A6577" Margin="0,3,0,0"/>
                     <TextBlock x:Name="DataDirText" FontSize="11" Foreground="#8A94A6"
                                TextWrapping="Wrap" Margin="0,8,0,0"/>
-                    <Button Content="打开数据文件夹" Margin="0,10,0,0" Padding="10,6"
-                            HorizontalAlignment="Left" Cursor="Hand" Click="OnOpenDataFolder"/>
+                    <Button Content="打开数据文件夹" Style="{StaticResource CardBtn}" Height="34"
+                            Margin="0,10,0,0" HorizontalAlignment="Left" Click="OnOpenDataFolder"/>
                 </StackPanel>
             </Border>
         </Popup>
